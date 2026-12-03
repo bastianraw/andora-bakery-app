@@ -150,7 +150,7 @@ const I=n=>`<svg class="ic" viewBox="0 0 24 24" fill="currentColor" fill-rule="e
 const KEY="andora_v1";let S=null;
 try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}
 if(!S||!S.ings)S=JSON.parse(JSON.stringify(SEED));
-const SUPABASE_URL="https://legzulqdbomnjybftjfk.supabase.co/rest/v1/";
+const SUPABASE_URL="https://legzulqdbomnjybftjfk.supabase.co";
 const SUPABASE_ANON_KEY="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImxlZ3p1bHFkYm9tbmp5YmZ0amZrIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYzMjc3NTEsImV4cCI6MjExMTkwMzc1MX0.VEPHYMYLfoR_mWTJq-XmXY131cOfRxE5m9vbj9C-3fo";
 let _sb=null,_sbUser=null,_syncTimer=null,_syncStatus="local",_authMode="login";
 const hasSbConfig=()=>SUPABASE_URL.startsWith("http")&&!SUPABASE_URL.includes("PEGA_AQUI")&&SUPABASE_ANON_KEY.length>20&&!SUPABASE_ANON_KEY.includes("PEGA_AQUI");
