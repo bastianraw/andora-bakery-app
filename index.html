@@ -228,6 +228,18 @@ body.plus #sheet{opacity:1;transform:translate(-50%,0);pointer-events:auto}
 header{padding-top:8px;padding-bottom:0;margin-bottom:4px}header .brand{flex-direction:row-reverse;justify-content:space-between;width:100%;gap:12px}header .brand img{width:40px;height:40px;box-shadow:0 0 0 2px var(--card),var(--sh)}header h1{font-family:"Inter",system-ui,sans-serif;font-weight:400;font-size:11px;letter-spacing:.22em;text-transform:uppercase;color:#8C7E75;font-style:normal;line-height:1.2}header .auth-mail{max-width:200px}header{margin-bottom:0}main{padding-top:0}main>.ptitle:first-child{margin-top:4px}
 .lst3{background:var(--card);border:1px solid var(--line);border-radius:20px;overflow:hidden;margin-bottom:12px}.ir2{width:100%;background:none;color:var(--ink);border-radius:0;min-height:64px;padding:10px 14px;gap:12px;justify-content:flex-start;text-align:left;font-weight:400;border-bottom:1px solid var(--line)}.ir2:last-child{border-bottom:0}.ii{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;flex:none;background:color-mix(in srgb,var(--ok) 15%,transparent);color:var(--ok)}.ii.warn{background:color-mix(in srgb,var(--warn) 18%,transparent);color:var(--warn)}.ii.bad{background:var(--acc2);color:var(--acc)}.ii .ic{width:20px;height:20px}.im{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}.im b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.im small{font-size:12.5px;color:var(--mut);font-weight:300}.iv{font-weight:700;white-space:nowrap}.iv.warn{color:var(--warn)}.iv.bad{color:var(--acc)}.ir2>.ic:last-child{color:var(--mut);width:18px;height:18px;opacity:.7}
 .seg.cm{padding:3px;margin:4px 0 12px}.seg.cm h2{font-size:16px}.seg.cm button{width:38px;min-height:38px}
+
+/* ===== Recetas: detalle y formulario compacto ===== */
+.gf{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 10px}.gf>*{min-width:0}
+.gf label{font-size:12px;line-height:1.2}.gf label input{margin-top:3px;min-height:40px;padding:7px 10px;font-size:15px}
+.dtags{display:flex;gap:6px;flex-wrap:wrap;margin:0 2px 12px}.dtags .ktag{background:var(--acc2);color:var(--acc);font-size:12.5px;padding:3px 10px}
+.cpm.dt b{font-size:15px}.cpm.dt .dsub{display:block;font-style:normal;font-size:11.5px;color:var(--mut);margin-top:1px;white-space:normal}
+.mulr{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;background:var(--field);border-radius:14px;padding:4px;margin:12px 0}
+.mulr button{background:none;color:var(--ink);flex-direction:column;gap:0;min-height:48px;padding:4px 2px;border-radius:11px;font-weight:300;font-size:13px;line-height:1.2}
+.mulr button small{font-size:11px;color:var(--mut)}.mulr button.on{background:var(--acc);color:var(--onacc);font-weight:700}.mulr button.on small{color:#fff;opacity:.85}
+.dline{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:9px 0;border-bottom:1px solid var(--line)}.dline:last-child{border-bottom:0}.dline span{min-width:0}.dline b{white-space:nowrap}
+.dsteps{white-space:pre-wrap;line-height:1.6;margin-top:8px;overflow-wrap:anywhere}
+.dact{position:sticky;bottom:calc(112px + env(safe-area-inset-bottom,0px));display:flex;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:20px;padding:10px;box-shadow:0 8px 24px #2a211c22;z-index:4;margin-top:12px}.dact button{flex:1}
 </style></head><body>
 <header><div class="brand"><img src="data:image/png;base64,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" alt="Logo Andora Bakery"><div><h1>ANDORA BAKERY APP</h1><span class="auth-mail" id="authMail" style="display:none"></span></div></div></header>
 <main id="app"></main><div id="scrim" onclick="closePlus()"></div><div id="sheet" role="dialog" aria-label="Agregar"></div><div id="nav" class="navw" role="navigation"></div><dialog id="dlg"></dialog><div id="toast"></div>
@@ -413,30 +425,38 @@ function calc(r,pm){
 const pr=id=>pm&&pm[id]!==undefined?pm[id]:(ing(id)||{price:0}).price;
 let t=0;r.lines.forEach(l=>{t+=pr(l.i)*l.q});
 const u0=Math.max(0.01,+r.units||1),svcPct=+r.svc||0,ganPct=+r.gan||0;
-const sv=t*svcPct/100,g=t+sv,gn=g*ganPct/100,p=g+gn,ua=p/u0;
+/* Costo de preparación = ingredientes + servicios/gastos fijos (%) sobre ingredientes */
+const sv=t*svcPct/100,g=t+sv;
 const mold=r.mode=="mold";
 const pk=mold?1:Math.max(1,+r.pack||1);
-const prodSolo=mold?ua:(pk>1?ua*pk:ua);
+/* El empaquetado se carga como TOTAL DEL LOTE (lo mismo que se descuenta del inventario) */
 const empList=getEmpLines(r);
 const em=empList.reduce((a,l)=>a+(pr(l.i)*(+l.q||0)),0);
-const prodConEmp=prodSolo+em;
-const sl=Math.max(1,Math.round(+r.slices||8));
-const sliceCosto=mold?(g/u0)/sl:0;
+const costLote=g+em;
+/* Costo base por unidad (o por molde) = costo total del lote / rendimiento; el empaque ya va dentro, no se vuelve a sumar */
+const prepU=g/u0,empU=em/u0,baseU=costLote/u0;
+const gnU=baseU*ganPct/100,ua=baseU+gnU;
+const baseProd=baseU*pk,prodConEmp=ua*pk,gn=gnU*u0,p=ua*u0;
+/* Tajadas: el empaque por tajada (lista) también es total del lote y se divide entre moldes × tajadas */
+const sl=Math.max(1,Math.round(+r.slices||8)),totSl=sl*u0;
+const sliceCosto=mold?g/totSl:0;
 const sliceGanPct=(r.sliceGan!==undefined&&r.sliceGan!==null&&r.sliceGan!=="")?+r.sliceGan:ganPct;
-const slicePrecio=mold?sliceCosto*(1+sliceGanPct/100):0;
 const sEmpList=Array.isArray(r.sliceEmpLines)?r.sliceEmpLines:[];
 const hasSliceEmpList=mold&&sEmpList.length>0;
 const hasSliceEmpManual=mold&&!hasSliceEmpList&&r.sliceEmpManual!==undefined&&r.sliceEmpManual!==null&&r.sliceEmpManual!=="";
 const hasSliceEmpLegacy=mold&&!hasSliceEmpList&&!hasSliceEmpManual&&r.sliceEmp!==undefined&&r.sliceEmp!==null&&r.sliceEmp!=="";
-const sliceEmp=mold?(hasSliceEmpList?sEmpList.reduce((a,l)=>a+(pr(l.i)*(+l.q||0)),0):(hasSliceEmpManual?Math.max(0,+r.sliceEmpManual||0):(hasSliceEmpLegacy?Math.max(0,+r.sliceEmp||0):(em/sl)))):0;
-const sliceConEmp=slicePrecio+sliceEmp;
-return{t,sv,g,gn,p,ua,pk,prodSolo,em,prodConEmp,mold,sl,sliceCosto,sliceGanPct,slicePrecio,sliceEmp,sliceConEmp}
+const sliceEmp=mold?(hasSliceEmpList?sEmpList.reduce((a,l)=>a+(pr(l.i)*(+l.q||0)),0)/totSl:(hasSliceEmpManual?Math.max(0,+r.sliceEmpManual||0):(hasSliceEmpLegacy?Math.max(0,+r.sliceEmp||0):(em/totSl)))):0;
+const sliceBase=mold?sliceCosto+sliceEmp:0;
+const sliceGn=sliceBase*sliceGanPct/100;
+const slicePrecio=mold?sliceBase+sliceGn:0;
+const sliceConEmp=slicePrecio;
+return{t,sv,g,gn,p,ua,pk,em,empU,prepU,baseU,baseProd,gnU,prodConEmp,mold,sl,totSl,costLote,sliceCosto,sliceEmp,sliceBase,sliceGn,sliceGanPct,slicePrecio,sliceConEmp}
 }
 const TABS=[["fin","wallet","Finanzas"],["prod","chef","Producir"],["rec","book","Recetas"],["inv","box","Inventario"]];
 function render(){purgeComp();S.caja=S.caja||{asignado:0,disponible:0};S.orders=S.orders||[];S.orders.forEach(o=>{if(o.st=="prep"||o.st=="can")o.st="pend"});S.capital=S.capital||0;
 S.fin.forEach(f=>{if(f.type=="caja"&&f.dD===undefined){f.dA=0;f.dD=0;f.amount=0}});
 S.fin.filter(f=>f.caja===true).forEach(f=>{S.fin.push({id:uid(),date:f.date,ts:tsOf(f)+1,type:"caja",concept:"Salida de caja chica: "+f.concept,amount:-f.amount,dA:0,dD:-f.amount,ref:f.id});delete f.caja});$("#nav").innerHTML=navHTML();
-$("#app").innerHTML=({home:vHome,fin:()=>crumbOps()+vFin(),pd:vPd,ops:vOps,set:vSet,gas:vGas,ven:vVen,ped:vPed,stk:vStk,mer:vMer,inv:()=>crumb()+invTitle()+vInv(),rec:()=>V.rid?vRec():crumb()+vRec(),prod:()=>crumb()+vProd(),calc:()=>crumb()+vCalc()})[V.tab]();({stk:drawStk,inv:drawInv,prod:drawProd,rec:()=>V.rid?drawEdit():drawRecList(),calc:updCalc})[V.tab]?.();setSyncBadge(_syncStatus,_sbUser&&_sbUser.email)}
+$("#app").innerHTML=({home:vHome,fin:()=>crumbOps()+vFin(),pd:vPd,ops:vOps,set:vSet,gas:vGas,ven:vVen,ped:vPed,stk:vStk,mer:vMer,inv:()=>crumb()+invTitle()+vInv(),rec:()=>V.rid?vRec():crumb()+vRec(),prod:()=>crumb()+vProd(),calc:()=>crumb()+vCalc()})[V.tab]();({stk:drawStk,inv:drawInv,prod:drawProd,rec:()=>V.rid?(V.rview?0:drawEdit()):drawRecList(),calc:updCalc})[V.tab]?.();setSyncBadge(_syncStatus,_sbUser&&_sbUser.email)}
 function go(t){if(V.dirty&&V.dr&&V.rid)return unsaved(()=>go(t));V.plus&&closePlus();if(t=="gas"||t=="ven"||t=="mer")V.om=today().slice(0,7);V.more=false;V.edit=false;V.pOpen=false;V.tab=t;V.rid=null;V.dr=null;V.dirty=false;render();scrollTo(0,0)}
 /* ---------- NAVEGACIÓN Y HUBS (Fase 1) ---------- */
 const NAVI={pd:'<svg class="ic" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 6c1.11 0 2-.9 2-2 0-.38-.1-.73-.29-1.03L12 0l-1.71 2.97c-.19.3-.29.65-.29 1.03 0 1.1.9 2 2 2zm4.6 9.99l-1.07-1.07-1.08 1.07c-1.3 1.3-3.58 1.31-4.89 0l-1.07-1.07-1.09 1.07C6.75 16.64 5.88 17 4.96 17c-.73 0-1.4-.23-1.96-.61V21c0 .55.45 1 1 1h16c.55 0 1-.45 1-1v-4.61c-.56.38-1.23.61-1.96.61-.92 0-1.79-.36-2.44-1.01zM18 9h-5V7h-2v2H6c-1.66 0-3 1.34-3 3v1.54c0 1.08.88 1.96 1.96 1.96.52 0 1.02-.2 1.38-.57l2.14-2.13 2.13 2.13c.74.74 2.03.74 2.77 0l2.14-2.13 2.13 2.13c.37.37.86.57 1.38.57 1.08 0 1.96-.88 1.96-1.96V12c.01-1.66-1.33-3-2.99-3z"/></svg>',set:'<svg class="ic" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.488.488 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg>'};
@@ -516,7 +536,7 @@ const CATS=["Galletas","Tortas y pies","Postres"];
 function guessCat(n){n=(n||"").toLowerCase();if(/cookie|galleta|brookie/.test(n))return"Galletas";if(/torta|tres leche|pye|pie|crostata|cheesecake/.test(n))return"Tortas y pies";return"Postres"}
 const catOf=r=>(r.cat&&r.cat.trim())||guessCat(r.name);
 const initials=n=>(n||"?").trim().split(/\s+/).slice(0,2).map(w=>w[0]).join("").toUpperCase();
-const recMargin=r=>{const c=calc(r);return c.p>0?c.gn/c.p*100:0};
+const recMargin=r=>{const c=calc(r);return c.ua>0?c.gnU/c.ua*100:0};
 const ptUnit=r=>r.mode=="mold"?"molde(s)":"un.";
 function purgeComp(){if(!S||!Array.isArray(S.recipes)||!Array.isArray(S.ings))return;const cr=S.recipes.filter(r=>r.comp),ids=new Set(S.ings.filter(i=>i.kind=="comp").map(i=>i.id));cr.forEach(r=>{if(r.compIng)ids.add(r.compIng)});
 if(!cr.length&&!ids.size&&!S.recipes.some(r=>"compIng" in r||"compUnit" in r)&&!(S.prod||[]).some(p=>p.madeIng))return;
@@ -526,7 +546,7 @@ S.prod=(S.prod||[]).filter(p=>!p.madeIng&&!cr.some(r=>r.id==p.rid));saveLocalOnl
 const invMatch=i=>V.invKind=="pt"?false:V.invKind=="all"?true:V.invKind=="pack"?i.kind=="pack":(i.kind!="pack");
 function invTitle(){const t={pack:["Etiquetas y empaques,","todo en orden."],all:["Todo tu inventario,","en un vistazo."],pt:["Lo que ya horneaste,","listo para vender."],ing:["Tus ingredientes,","siempre a la mano."]}[V.invKind]||["Tu inventario,","en un vistazo."];return `<div class="ptitle">${t[0]}<br><em>${t[1]}</em></div>`}
 /* ----- Recetas ----- */
-function vRec(){if(V.rid)return vEdit();
+function vRec(){if(V.rid)return V.rview?vDetail():vEdit();
 const cats=[...new Set(S.recipes.map(catOf))].sort(),avg=S.recipes.length?S.recipes.reduce((a,r)=>a+recMargin(r),0)/S.recipes.length:0;V.rcat=V.rcat||"all";if(V.rcat!="all"&&!cats.includes(V.rcat))V.rcat="all";
 return `<div class="ptitle">Tus recetas,<br><em>con números claros.</em></div>
 <div class="sumrow"><div class="sumpill"><b>${S.recipes.length}</b><span>recetas</span></div><div class="sumpill"><b>${avg.toFixed(0)}%</b><span>margen promedio</span></div></div>
@@ -550,7 +570,7 @@ return `<div class="ptitle">Calculadora<br><em>de precios.</em></div>
 <label class="chk" style="margin-top:12px"><input type="checkbox" ${V.clock?"checked":""} onchange="V.clock=this.checked"> Bloquear margen <span class="mut">(si cambias el rendimiento, el precio se ajusta para mantenerlo)</span></label></div>
 <div class="card"><label>Mi precio de venta (S/)<input id="cpI" type="number" step="any" min="0" inputmode="decimal" placeholder="Opcional" value="${V.cp>0?V.cp:""}" oninput="V.cp=+this.value||0;updCalc()"></label><div class="mut" id="cmine" style="margin-top:8px"></div></div>
 <button style="width:100%" onclick="applyCalc()">${I("check")}Aplicar a la receta</button>`}
-function calcK(){const r=rec(V.cr);if(!r)return null;const c=calc(r),y=Math.max(0.01,+V.cy||1),cost=c.g/y,m=Math.min(95,Math.max(0,+V.cm||0));return{r,y,cost,m,sug:cost/(1-m/100)}}
+function calcK(){const r=rec(V.cr);if(!r)return null;const c=calc(r),y=Math.max(0.01,+V.cy||1),cost=c.costLote/y,m=Math.min(95,Math.max(0,+V.cm||0));return{r,y,cost,m,sug:cost/(1-m/100)}}
 function updCalc(){const k=calcK();if(!k||!$("#cprice"))return;const man=+V.cp>0,price=man?+V.cp:k.sug,gain=price-k.cost,mg=price>0?gain/price*100:0;
 $("#cprice").textContent=money(k.sug);$("#cmeta").textContent=`Margen ${k.m}% · rinde ${r2(k.y)}`;$("#cgain").textContent=money(gain);$("#ccost").textContent=money(k.cost);$("#cpct").textContent=(price>0?k.cost/price*100:0).toFixed(0)+"%";$("#cmv").textContent=k.m+"%";$("#csl").value=k.m;
 document.querySelectorAll(".qm .chip2").forEach(b=>b.classList.toggle("on",+b.dataset.m==k.m));
@@ -592,47 +612,73 @@ function onRecDragEnd(){V.rDragIdx=null;document.querySelectorAll("#rgrid .card"
 function onRecTouchStart(k,e){if(e.touches.length!==1)return;_recTouchFrom=k;_recTouchTarget=k;_recDragged=false;const card=e.currentTarget;if(card)card.classList.add("dragging")}
 function onRecTouchMove(e){if(_recTouchFrom===null||e.touches.length!==1)return;const t=e.touches[0];const el=document.elementFromPoint(t.clientX,t.clientY)?.closest("#rgrid .card");if(!el)return;const idx=+el.dataset.ridx;if(!isNaN(idx)){_recTouchTarget=idx;_recDragged=true;document.querySelectorAll("#rgrid .card").forEach((c,i)=>c.classList.toggle("drag-over",i==idx&&idx!==_recTouchFrom))}}
 function onRecTouchEnd(){const from=_recTouchFrom,to=_recTouchTarget;_recTouchFrom=null;_recTouchTarget=null;document.querySelectorAll("#rgrid .card").forEach(c=>c.classList.remove("drag-over","dragging"));if(from!==null&&to!==null&&from!==to){moveRecTo(from,to)}setTimeout(()=>{_recDragged=false},60)}
-function mkDraft(id){const r=rec(id);V.dr=JSON.parse(JSON.stringify(r));if(V.dr.sliceGan===undefined)V.dr.sliceGan=V.dr.gan;if(V.dr.sliceEmp===undefined){const _c=calc(V.dr);V.dr.sliceEmp=+(_c.mold?(_c.em/_c.sl):0).toFixed(2)}V.dp={};r.lines.forEach(l=>{const i=ing(l.i);if(i)V.dp[l.i]=i.price});V.dirty=false}
-function openRec(id){V.rid=id;mkDraft(id);V.ingOpen=false;V.addTop=false;render();scrollTo(0,0)}
-function newRec(){const r={id:"r"+uid(),name:"Nueva receta",mode:"unit",units:10,pack:1,slices:8,svc:40,gan:50,sliceGan:65,sliceEmp:0,pf:0,lines:[],emp:[]};S.recipes.push(r);save();openRec(r.id)}
+function mkDraft(id){const r=rec(id);V.dr=JSON.parse(JSON.stringify(r));if(V.dr.sliceGan===undefined)V.dr.sliceGan=V.dr.gan;if(V.dr.sliceEmp===undefined){const _c=calc(V.dr);V.dr.sliceEmp=+(_c.mold?(_c.em/_c.totSl):0).toFixed(2)}V.dp={};r.lines.forEach(l=>{const i=ing(l.i);if(i)V.dp[l.i]=i.price});V.dirty=false}
+function openRec(id){V.rid=id;V.rview=true;V.rmul=1;V.dr=null;V.dirty=false;render();scrollTo(0,0)}
+function editRec(id){V.rid=id;V.rview=false;mkDraft(id);V.ingOpen=false;V.empOpen=false;V.addTop=false;render();scrollTo(0,0)}
+function backRec(){guard(()=>{V.dirty=false;V.dr=null;V.rview=true;render();scrollTo(0,0)})}
+function setMul(m){V.rmul=m;render()}
+function newRec(){const r={id:"r"+uid(),name:"Nueva receta",mode:"unit",units:10,pack:1,slices:8,svc:40,gan:50,sliceGan:65,sliceEmp:0,pf:0,lines:[],emp:[]};S.recipes.push(r);save();editRec(r.id)}
+
+/* ----- Detalle de receta (lectura) ----- */
+function fqd(q,u){q=+q||0;if(u=="g")return q>=1000?r2(Math.round(q)/1000)+" kg":r2(Math.round(q*10)/10)+" g";if(u=="ml")return q>=1000?r2(Math.round(q)/1000)+" L":r2(Math.round(q*10)/10)+" ml";return r2(Math.round(q*100)/100)+" "+u}
+const MULS=[[0.5,"½ receta","0.5x"],[1,"1 receta","1x"],[2,"2 recetas","2x"],[3,"3 recetas","3x"]];
+function vDetail(){const r=rec(V.rid);if(!r){V.rid=null;V.rview=false;return vRec()}
+const c=calc(r),mul=V.rmul||1,mold=c.mold,time=(r.time||"").trim(),steps=(r.steps||"").trim();
+const yl=mold?`${r2(r.units*mul)} molde${r.units*mul==1?"":"s"}`:`${r2(r.units*mul)} un.`;
+const sub=t=>`<em class="dsub">${t}</em>`;
+const box=mold
+?`<div><span>Precio sugerido</span><b>${money(c.prodConEmp)}</b>${sub("Tajada "+money(c.slicePrecio))}</div><div><span>Costo por tajada</span><b>${money(c.sliceBase)}</b>${sub("Molde "+money(c.baseProd))}</div><div><span>Rendimiento</span><b>${r2(r.units)} molde${r.units==1?"":"s"}</b>${sub(c.sl+" tajadas c/u")}</div>`
+:`<div><span>Precio sugerido</span><b>${money(c.ua)}</b>${sub(c.pk>1?"Pack ×"+c.pk+" "+money(c.prodConEmp):"por unidad")}</div><div><span>Costo por unidad</span><b>${money(c.baseU)}</b>${sub("con empaquetado")}</div><div><span>Rendimiento</span><b>${r2(r.units)} un.</b>${sub("por receta")}</div>`;
+const lines=r.lines.map(l=>{const i=ing(l.i);return i?`<div class="dline"><span>${esc(i.name)}</span><b>${fqd(l.q*mul,i.unit)}</b></div>`:""}).join("")||`<p class="mut">Aún sin ingredientes.</p>`;
+return `<div class="bar"><button class="ghost" onclick="go('rec')">${I("l")}Recetas</button></div>
+<div class="dhead"><div class="ptitle" style="margin:6px 2px 8px">${esc(r.name)}</div><div class="dtags"><span class="ktag">${esc(catOf(r))}</span>${time?`<span class="ktag">Preparación: ${esc(time)}</span>`:""}</div></div>
+<div class="card"><div class="cpm dt" style="margin-top:0">${box}</div></div>
+<div class="card"><div class="r1"><b>Ingredientes</b><span class="mut">${mul==1?"Receta original":"Rinde "+yl}</span></div>
+<div class="mulr" role="group" aria-label="Multiplicador de receta">${MULS.map(m=>`<button class="${mul==m[0]?"on":""}" onclick="setMul(${m[0]})"><span>${m[1]}</span><small>${m[2]}</small></button>`).join("")}</div>
+${mul==1?"":`<p class="mut" style="margin:0 0 4px">Solo vista para cocinar: la receta guardada no cambia.</p>`}
+<div class="dlines">${lines}</div></div>
+<div class="card"><b>Instrucciones de preparación</b>${steps?`<div class="dsteps">${esc(steps)}</div>`:`<p class="mut" style="margin:8px 0 0">Sin instrucciones registradas</p>`}</div>
+<div class="dact"><button class="ghost" onclick="editRec('${r.id}')">${I("edit")}Editar</button><button onclick="prodThis()">${I("chef")}Preparar</button></div>`}
 function vEdit(){if(!V.dr||V.dr.id!=V.rid){if(!rec(V.rid)){V.rid=null;return vRec()}mkDraft(V.rid)}
 const r=V.dr,mold=r.mode=="mold",c=calc(r,V.dp);
-return `<div class="bar"><button class="ghost" onclick="go('rec')">${I("l")}Recetas</button><button onclick="prodThis()" style="margin-left:auto">${I("chef")}Preparé esta receta</button></div>
+const nf=(lbl,inner)=>`<label>${lbl}${inner}</label>`;
+const num=(id,val,oninput,step)=>`<input ${id?`id="${id}" `:""}type="number" step="${step||"any"}" min="0" inputmode="decimal" value="${val}" oninput="${oninput}">`;
+const sgv=r.sliceGan!==undefined?r.sliceGan:r.gan;
+const fields=mold
+?nf("Moldes",num("",r.units,"V.dr.units=+this.value||1;ch()"))+nf("Tajadas/molde",num("",r.slices||8,"V.dr.slices=Math.max(1,Math.round(+this.value)||1);ch()","1"))
++`<label style="grid-column:1/-1">Servicios (%)${num("",r.svc,"V.dr.svc=+this.value||0;ch()")}</label>`
++nf("Ganancia molde (%)",num("ganI",r.gan,"onGanInput(this.value)"))+nf("Precio molde (S/)",`<input id="pdI" type="number" step="any" min="0" inputmode="decimal" value="${(+c.ua.toFixed(2))}" onchange="onDesiredPriceChange(this.value,'main')">`)
++nf("Ganancia tajada (%)",num("sganI",sgv,"onSliceGanInput(this.value)"))+nf("Precio tajada (S/)",`<input id="spdI" type="number" step="any" min="0" inputmode="decimal" value="${(+c.slicePrecio.toFixed(2))}" onchange="onDesiredPriceChange(this.value,'slice')">`)
+:nf("Unidades",num("",r.units,"V.dr.units=+this.value||1;ch()"))+nf("Servicios (%)",num("",r.svc,"V.dr.svc=+this.value||0;ch()"))
++nf("Ganancia (%)",num("ganI",r.gan,"onGanInput(this.value)"))+nf("Precio unidad (S/)",`<input id="pdI" type="number" step="any" min="0" inputmode="decimal" value="${(+c.ua.toFixed(2))}" onchange="onDesiredPriceChange(this.value,'main')">`);
+return `<div class="bar"><button class="ghost" onclick="backRec()">${I("l")}Receta</button><button onclick="prodThis()" style="margin-left:auto">${I("chef")}Preparé esta receta</button></div>
 <div class="card"><label>Nombre<input class="title" value="${esc(r.name)}" oninput="V.dr.name=this.value;ch()"></label>
-<label style="margin-top:10px">Categoría<input list="catl" value="${esc(r.cat||catOf(r))}" oninput="V.dr.cat=this.value;ch()"><datalist id="catl">${CATS.map(c=>`<option value="${c}">`).join("")}</datalist></label>
-<div class="seg3" style="margin-top:10px"><button class="${mold?"":"on"}" onclick="setMode('unit')">Por unidad</button><button class="${mold?"on":""}" onclick="setMode('mold')">Torta, pie o molde</button></div>
-<div class="g4" style="margin-top:10px">
-<label>${mold?"Moldes que rinde":"Unidades que rinde"}<input type="number" step="any" min="0.01" inputmode="decimal" value="${r.units}" oninput="V.dr.units=+this.value||1;ch()"></label>
-${mold?`<label>Tajadas por molde<input type="number" step="1" min="1" inputmode="numeric" value="${r.slices||8}" oninput="V.dr.slices=Math.max(1,Math.round(+this.value)||1);ch()"></label>`:""}
-<label>Servicios (% sobre ingredientes)<input type="number" step="any" min="0" inputmode="decimal" value="${r.svc}" oninput="V.dr.svc=+this.value||0;ch()"></label>
-<label>${mold?"Ganancia molde (% sobre costo)":"Ganancia (% sobre costo)"}<input id="ganI" type="number" step="any" min="0" inputmode="decimal" value="${r.gan}" oninput="onGanInput(this.value)"></label>
-${mold?`<label>Ganancia tajada (% sobre costo)<input id="sganI" type="number" step="any" min="0" inputmode="decimal" value="${r.sliceGan!==undefined?r.sliceGan:r.gan}" oninput="onSliceGanInput(this.value)"></label>`:""}
-</div>
-<div class="g2" style="margin-top:10px">
-<label>Precio deseado por ${mold?"molde":"unidad"} (S/)<input id="pdI" type="number" step="any" min="0" inputmode="decimal" value="${(+c.ua.toFixed(2))}" onchange="onDesiredPriceChange(this.value,'main')"></label>
-${mold?`<label>Precio deseado por tajada (S/)<input id="spdI" type="number" step="any" min="0" inputmode="decimal" value="${(+c.slicePrecio.toFixed(2))}" onchange="onDesiredPriceChange(this.value,'slice')"></label>`:""}
-</div></div>
+<div class="gf" style="margin-top:8px"><label>Categoría<input list="catl" value="${esc(r.cat||catOf(r))}" oninput="V.dr.cat=this.value;ch()"><datalist id="catl">${CATS.map(c=>`<option value="${c}">`).join("")}</datalist></label>
+<label>Tiempo de producción<input value="${esc(r.time||"")}" placeholder="Ej. 1 h 30 min" oninput="V.dr.time=this.value;ch()"></label></div>
+<div class="seg3" style="margin-top:8px"><button class="${mold?"":"on"}" onclick="setMode('unit')">Unidad</button><button class="${mold?"on":""}" onclick="setMode('mold')">Porcionado</button></div>
+<div class="gf" style="margin-top:8px">${fields}</div></div>
 <div class="card"><details ${V.ingOpen?"open":""} ontoggle="V.ingOpen=this.open"><summary class="dsum"><span>Ingredientes (<span id="icount"></span>)</span><span class="mut" id="itot"></span>${I("cd")}</summary><div id="lines"></div><div class="bar"><select id="addI" onchange="addLine(this.value)" style="flex:1"></select><label class="chk"><input type="checkbox" ${V.addTop?"checked":""} onchange="V.addTop=this.checked"> Agregar arriba</label></div></details></div>
-<div class="card"><b>Empaquetado</b> <span class="mut">(se descuenta del inventario al preparar)</span><div id="emps" style="margin-top:8px"></div><div class="bar"><select id="addP" onchange="addEmpLine(this.value)" style="flex:1"></select></div>${mold?`<div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line)"><b>Empaquetado por tajada</b> <span class="mut">(opcional, por cada tajada)</span><div id="semps" style="margin-top:8px"></div><div class="bar"><select id="addSP" onchange="addSliceEmpLine(this.value)" style="flex:1"></select></div><label style="margin-top:8px">O monto fijo de empaquetado por tajada (S/)<input id="sempI" type="number" step="any" min="0" inputmode="decimal" value="${(r.sliceEmpLines&&r.sliceEmpLines.length)?(+c.sliceEmp.toFixed(2)):(r.sliceEmpManual!==undefined?r.sliceEmpManual:(r.sliceEmp!==undefined?r.sliceEmp:(+c.sliceEmp.toFixed(2))))}" ${r.sliceEmpLines&&r.sliceEmpLines.length?"disabled":""} oninput="V.dr.sliceEmpManual=Math.max(0,+this.value||0);V.dr.sliceEmp=V.dr.sliceEmpManual;ch()"></label></div>`:""}</div>
+<div class="card"><details ${V.empOpen?"open":""} ontoggle="V.empOpen=this.open"><summary class="dsum"><span>Empaquetado (<span id="ecount"></span>)</span><span class="mut" id="etot"></span>${I("cd")}</summary><p class="mut" style="margin:0 0 6px">Cantidad total del lote · se descuenta del inventario al preparar</p><div id="emps"></div><div class="bar"><select id="addP" onchange="addEmpLine(this.value)" style="flex:1"></select></div>${mold?`<div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line)"><b>Empaquetado por tajada</b> <span class="mut">(total del lote; se divide entre todas las tajadas)</span><div id="semps" style="margin-top:8px"></div><div class="bar"><select id="addSP" onchange="addSliceEmpLine(this.value)" style="flex:1"></select></div><label style="margin-top:8px">O monto fijo por tajada (S/)<input id="sempI" type="number" step="any" min="0" inputmode="decimal" value="${(r.sliceEmpLines&&r.sliceEmpLines.length)?(+c.sliceEmp.toFixed(2)):(r.sliceEmpManual!==undefined?r.sliceEmpManual:(r.sliceEmp!==undefined?r.sliceEmp:(+c.sliceEmp.toFixed(2))))}" ${r.sliceEmpLines&&r.sliceEmpLines.length?"disabled":""} oninput="V.dr.sliceEmpManual=Math.max(0,+this.value||0);V.dr.sliceEmp=V.dr.sliceEmpManual;ch()"></label></div>`:""}</details></div>
+<div class="card"><label>Instrucciones de preparación (opcional)<textarea rows="4" placeholder="Escribe los pasos, uno por línea…" oninput="V.dr.steps=this.value;ch()">${esc(r.steps||"")}</textarea></label></div>
 <div class="card sum" id="sum"></div>
 <p class="mut">Los cambios de esta receta y los precios de insumos se aplican en el inventario y demás vistas al pulsar Guardar cambios.</p>
 <div class="bar"><button class="ghost" onclick="dupRec()">Duplicar receta</button><button class="del" onclick="delRec()">Eliminar receta</button></div>
 <div class="svbar" id="svbar" hidden><span><b>Cambios sin guardar</b></span><div><button class="ghost" onclick="discard()">Descartar cambios</button><button onclick="saveDraft()">Guardar cambios</button></div></div>`}
 const ch=()=>{V.dirty=true;upd()};
-function setMode(m){V.dr.mode=m;if(m=="mold"){if(!V.dr.slices)V.dr.slices=8;if(V.dr.sliceGan===undefined||V.dr.sliceGan===null)V.dr.sliceGan=V.dr.gan;if(V.dr.sliceEmp===undefined||V.dr.sliceEmp===null){const _c=calc(V.dr,V.dp);V.dr.sliceEmp=+( _c.em / _c.sl ).toFixed(2)}}V.dirty=true;render()}
+function setMode(m){V.dr.mode=m;if(m=="mold"){if(!V.dr.slices)V.dr.slices=8;if(V.dr.sliceGan===undefined||V.dr.sliceGan===null)V.dr.sliceGan=V.dr.gan;if(V.dr.sliceEmp===undefined||V.dr.sliceEmp===null){const _c=calc(V.dr,V.dp);V.dr.sliceEmp=+( _c.em / _c.totSl ).toFixed(2)}}V.dirty=true;render()}
 function onGanInput(val){V.dr.gan=Math.max(0,+val||0);V.dirty=true;upd(true)}
 function onSliceGanInput(val){V.dr.sliceGan=Math.max(0,+val||0);V.dirty=true;upd(true)}
 function onDesiredPriceChange(val,kind){
 const pDes=+val;if(!(pDes>=0))return;
 const r=V.dr,c=calc(r,V.dp);
 if(kind=="slice"){
-if(c.sliceCosto>0){
-const pct=((pDes-c.sliceCosto)/c.sliceCosto)*100;
+if(c.sliceBase>0){
+const pct=((pDes-c.sliceBase)/c.sliceBase)*100;
 r.sliceGan=+pct.toFixed(2);
 const el=$("#sganI");if(el)el.value=r.sliceGan;
 }
 }else{
-const costPerUnit=c.g/Math.max(0.01,+r.units||1);
+const costPerUnit=c.baseU;
 if(costPerUnit>0){
 const pct=((pDes-costPerUnit)/costPerUnit)*100;
 r.gan=+pct.toFixed(2);
@@ -677,40 +723,46 @@ getEmpLines(r).forEach((l,k)=>{const e=$("#eps"+k),p=ing(l.i);if(e&&p)e.textCont
 if(Array.isArray(r.sliceEmpLines))r.sliceEmpLines.forEach((l,k)=>{const e=$("#seps"+k),p=ing(l.i);if(e&&p)e.textContent=money((V.dp[l.i]!==undefined?V.dp[l.i]:p.price)*l.q)});
 if($("#icount"))$("#icount").textContent=r.lines.length;
 if($("#itot"))$("#itot").textContent=money(c.t);
+if($("#ecount"))$("#ecount").textContent=getEmpLines(r).length+(c.mold&&Array.isArray(r.sliceEmpLines)?r.sliceEmpLines.length:0);
+if($("#etot"))$("#etot").textContent=money(c.em+(c.mold&&Array.isArray(r.sliceEmpLines)?r.sliceEmpLines.reduce((a,l)=>a+((V.dp[l.i]!==undefined?V.dp[l.i]:(ing(l.i)||{price:0}).price)*(+l.q||0)),0):0));
 if($("#svbar"))$("#svbar").hidden=!V.dirty;
 if(syncPriceInputs){
 const pdEl=$("#pdI");if(pdEl&&document.activeElement!==pdEl)pdEl.value=(+c.ua.toFixed(2));
 const spdEl=$("#spdI");if(spdEl&&document.activeElement!==spdEl)spdEl.value=(+c.slicePrecio.toFixed(2));
 }
-let html=`<div class="sh" style="margin-top:0">Costos de preparación</div>
+const note=(a,b)=>`${a}<div class="mut" style="font-size:12px">${b}</div>`;
+let html;
+if(m){
+html=`<div class="sh" style="margin-top:0">Costo de preparación</div>
 ${row("Total de ingredientes",money(c.t))}
 ${row(`Servicios y gastos fijos (${r2(r.svc)}%)`,money(c.sv))}
-${row("Costo total de la receta",`<b>${money(c.g)}</b>`)}`;
-if(m){
-html+=`<div class="sh">Molde completo (${r2(r.units)} molde${r.units==1?"":"s"})</div>
-${row(`Ganancia del molde (${r2(r.gan)}%)`,money(c.gn))}
-${row("Precio del producto solo (por molde)",money(c.prodSolo),"subhl")}
-${row("Empaquetado (caja, etiqueta, cinta…)",money(c.em))}
-${row("Precio del producto con empaquetado (por molde)",money(c.prodConEmp),"hl")}
-<div class="sh">Por tajada (${c.sl} tajadas por molde)</div>
-${row(`Ganancia de la tajada (${r2(c.sliceGanPct)}%)`,money(c.slicePrecio-c.sliceCosto))}
-${row("Precio de la tajada sola",money(c.slicePrecio),"subhl")}
-${row("Empaquetado de la tajada",money(c.sliceEmp))}
-${row("Precio de la tajada con empaquetado",money(c.sliceConEmp),"hl")}`;
+${row("Costo de preparación",`<b>${money(c.g)}</b>`)}
+<div class="sh">Molde completo (${r2(r.units)} molde${r.units==1?"":"s"})</div>
+${row(note("Costo base del molde",`Incluye empaque: ${money(c.empU)}`),money(c.baseU),"subhl")}
+${row(`Ganancia del molde (${r2(r.gan)}%)`,money(c.gnU))}
+${row("Precio final por molde",money(c.prodConEmp),"hl")}
+<div class="sh">Por tajada (${r2(c.totSl)} tajadas en total)</div>
+${row(note("Costo base de la tajada",`Incluye empaque: ${money(c.sliceEmp)}`),money(c.sliceBase),"subhl")}
+${row(`Ganancia de la tajada (${r2(c.sliceGanPct)}%)`,money(c.sliceGn))}
+${row("Precio final por tajada",money(c.slicePrecio),"hl")}`;
 }else{
-html+=`<div class="sh">Precios por unidad</div>
-${row(`Ganancia (${r2(r.gan)}%)`,money(c.gn))}
-${row("Precio del producto solo (por unidad)",money(c.prodSolo),"subhl")}
-${row("Empaquetado (caja, etiqueta, cinta…)",money(c.em))}
-${row("Precio del producto con empaquetado",money(c.prodConEmp),"hl")}`;
+html=`<div class="sh" style="margin-top:0">Costo de preparación</div>
+${row("Total de ingredientes",money(c.t))}
+${row("Empaquetado del lote",money(c.em))}
+${row(`Servicios y gastos fijos (${r2(r.svc)}%)`,money(c.sv))}
+${row("Costo total del lote",`<b>${money(c.costLote)}</b>`)}
+<div class="sh">Precio por unidad</div>
+${row("Costo por unidad",money(c.baseU),"subhl")}
+${row(`Ganancia (${r2(r.gan)}%)`,money(c.gnU))}
+${row("Precio final por unidad",money(c.ua),"hl")}${c.pk>1?row(`Precio final del pack ×${c.pk}`,money(c.prodConEmp),"hl"):""}`;
 }
 if($("#sum"))$("#sum").innerHTML=html;
 }
 function pr(id,el){const i=ing(id);V.dp[id]=Math.max(0,+el.value||0)/F(i);document.querySelectorAll(`.pi[data-i="${id}"]`).forEach(x=>{if(x!==el)x.value=el.value});ch(true)}
 function addLine(v){if(!v)return;const add=id=>{const i=ing(id);V.dp[id]=i.price;const l={i:id,q:0};if(V.addTop)V.dr.lines.unshift(l);else V.dr.lines.push(l);V.ingOpen=true;V.dirty=true;render()};if(v=="new"){$("#addI").value="";return newIng(add,"ing")}add(v)}
-function addEmpLine(v){if(!v)return;V.dr.empLines=getEmpLines(V.dr);const add=id=>{const p=ing(id);V.dp[id]=p.price;V.dr.empLines.push({i:id,q:1});V.dirty=true;drawEdit()};if(v=="new_pack"){$("#addP").value="";return newIng(add,"pack")}add(v)}
+function addEmpLine(v){if(!v)return;V.dr.empLines=getEmpLines(V.dr);const add=id=>{const p=ing(id);V.dp[id]=p.price;V.dr.empLines.push({i:id,q:1});V.empOpen=true;V.dirty=true;drawEdit()};if(v=="new_pack"){$("#addP").value="";return newIng(add,"pack")}add(v)}
 function rmEmpLine(k){V.dr.empLines=getEmpLines(V.dr);V.dr.empLines.splice(k,1);V.dirty=true;drawEdit()}
-function addSliceEmpLine(v){if(!v)return;V.dr.sliceEmpLines=Array.isArray(V.dr.sliceEmpLines)?V.dr.sliceEmpLines:[];const add=id=>{const p=ing(id);V.dp[id]=p.price;V.dr.sliceEmpLines.push({i:id,q:1});V.dirty=true;drawEdit()};if(v=="new_pack"){$("#addSP").value="";return newIng(add,"pack")}add(v)}
+function addSliceEmpLine(v){if(!v)return;V.dr.sliceEmpLines=Array.isArray(V.dr.sliceEmpLines)?V.dr.sliceEmpLines:[];const add=id=>{const p=ing(id);V.dp[id]=p.price;V.dr.sliceEmpLines.push({i:id,q:1});V.empOpen=true;V.dirty=true;drawEdit()};if(v=="new_pack"){$("#addSP").value="";return newIng(add,"pack")}add(v)}
 function rmSliceEmpLine(k){V.dr.sliceEmpLines.splice(k,1);V.dirty=true;drawEdit()}
 function mvLine(k,d){const L=V.dr.lines,j=k+d;if(j<0||j>=L.length)return;[L[k],L[j]]=[L[j],L[k]];V.dirty=true;drawEdit()}
 function rmLine(k){V.dr.lines.splice(k,1);V.dirty=true;drawEdit()}
@@ -718,8 +770,8 @@ function saveDraft(){const d=V.dr,k=S.recipes.findIndex(r=>r.id==d.id);if(k<0)re
 function discard(){mkDraft(V.rid);render();toast("Cambios descartados")}
 function unsaved(cb){dlg(`<h3 style="display:flex;gap:8px;align-items:center;color:var(--warn)">${I("alert")}Cambios sin guardar</h3><p>Editaste esta receta y aún no guardas los cambios.</p><div class="acts" style="flex-wrap:wrap"><button class="ghost" onclick="closeDlg()">Seguir editando</button><button class="ghost" onclick="closeDlg();V.dirty=false;V.dr=null;window._cb2()">Descartar cambios</button><button onclick="closeDlg();saveDraft();window._cb2()">Guardar cambios</button></div>`);window._cb2=cb}
 function guard(cb){if(V.dirty&&V.dr)unsaved(cb);else cb()}
-function dupRec(){guard(()=>{const r=JSON.parse(JSON.stringify(rec(V.rid)));r.id="r"+uid();r.name+=" (copia)";S.recipes.push(r);save();openRec(r.id)})}
-function delRec(){ask(`¿Eliminar “${esc(V.dr.name)}”? Esta acción no se puede deshacer.`,"Eliminar",()=>{S.recipes=S.recipes.filter(r=>r.id!=V.rid);save();V.dirty=false;V.dr=null;V.rid=null;render();toast("Receta eliminada")},"Eliminar receta")}
+function dupRec(){guard(()=>{const r=JSON.parse(JSON.stringify(rec(V.rid)));r.id="r"+uid();r.name+=" (copia)";S.recipes.push(r);save();editRec(r.id)})}
+function delRec(){ask(`¿Eliminar “${esc(V.dr.name)}”? Esta acción no se puede deshacer.`,"Eliminar",()=>{S.recipes=S.recipes.filter(r=>r.id!=V.rid);save();V.dirty=false;V.dr=null;V.rid=null;V.rview=false;render();toast("Receta eliminada")},"Eliminar receta")}
 function prodThis(){guard(()=>{V.pOpen=false;V.pl={[V.rid]:1};V.tab="prod";V.rid=null;V.dr=null;V.dirty=false;render()})}
 /* ---------- PRODUCIR ---------- */
 function undoProd(id){const p=S.prod.find(x=>x.id==id);p.used.forEach(u=>{const i=ing(u.i);if(i)i.stock+=u.q});if(p.madePt){const r=rec(p.rid);if(r)r.pt=Math.max(0,(r.pt||0)-p.madePt)}S.prod=S.prod.filter(x=>x.id!=id);save();render();toast("Preparación deshecha")}
