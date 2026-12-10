@@ -4,7 +4,6 @@ import {
   Edit3,
   X,
   Check,
-  Heart,
   Search,
   SlidersHorizontal,
   ArrowUpRight,
@@ -20,7 +19,7 @@ const SEARCH_SCOPES = [
 ];
 
 export default function Home({ onNavigate }) {
-  const { state, user, updateState, showToast } = useApp();
+  const { state, updateState, showToast } = useApp();
   const [search, setSearch] = useState('');
   const [showFilters, setShowFilters] = useState(false);
   const [searchScope, setSearchScope] = useState('all');
@@ -30,15 +29,7 @@ export default function Home({ onNavigate }) {
   const [cajaInput, setCajaInput] = useState(String(state.caja?.disponible || 0));
 
   const now = new Date();
-  const hour = now.getHours();
-  const greeting = hour < 12 ? 'Buenos días' : hour < 19 ? 'Buenas tardes' : 'Buenas noches';
   const curMonth = today().slice(0, 7);
-
-  const rawEmailName = user?.email ? user.email.split('@')[0].replace(/[0-9._-]+/g, ' ').trim() : '';
-  const fallbackName = rawEmailName
-    ? rawEmailName.charAt(0).toUpperCase() + rawEmailName.slice(1)
-    : 'Ander';
-  const displayName = (state.prefs?.userName || '').trim() || fallbackName;
 
   const biz = calcBizMoney(state);
   const fin = state.fin || [];
@@ -182,14 +173,7 @@ export default function Home({ onNavigate }) {
 
   return (
     <div>
-      {/* 1. Saludo siempre en una sola línea */}
-      <div className="home-greet-line">
-        <span>{greeting},</span>
-        <strong>{displayName}</strong>
-        <Heart size={14} fill="var(--heart)" color="var(--heart)" strokeWidth={1.6} style={{ flex: 'none' }} />
-      </div>
-
-      {/* 2. Frase editorial en Newsreader (regular + máx. 3 palabras en cursiva) */}
+      {/* 1. Frase editorial en Newsreader (regular + máx. 3 palabras en cursiva) */}
       <h1 className="home-editorial-phrase">{getEditorialHeadline()}</h1>
 
       {/* 3. Buscador en Pill Form + botón circular de filtro */}
