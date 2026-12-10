@@ -112,8 +112,15 @@ export default function Sales({ autoOpen, onAutoOpened }) {
     const isPartial = !isUnpaid && remaining > 0.01;
     const paidPct = Math.round((paidNow / total) * 100);
 
-    const recipe = state.recipes.find((r) => r.id === form.rid);
+    const recipe = form.rid ? state.recipes.find((r) => r.id === form.rid && (+r.pt || 0) > 0) : null;
+    if (form.rid && !recipe) {
+      return showToast('Ese producto ya no tiene stock producido disponible');
+    }
     const qty = Math.max(0.01, +form.qty || 1);
+    if (recipe && qty > (+recipe.pt || 0) + 0.001) {
+      const unitTxt = recipe.mode === 'mold' ? 'molde(s)' : 'un.';
+      return showToast(`Solo hay ${recipe.pt} ${unitTxt} disponible(s) en Producido`);
+    }
     const custName = form.customerName.trim();
     const matchedCust = custName
       ? (state.customers || []).find((c) => (c.name || '').trim().toLowerCase() === custName.toLowerCase())
@@ -153,9 +160,11 @@ export default function Sales({ autoOpen, onAutoOpened }) {
       ...prev,
       fin: [...(prev.fin || []), newSale],
       recipes: recipe
-        ? prev.recipes.map((r) =>
-            r.id === recipe.id ? { ...r, pt: Math.max(0, +((r.pt || 0) - qty).toFixed(2)) } : r
-          )
+        ? prev.recipes.map((r) => {
+            if (r.id !== recipe.id) return r;
+            const nextPt = Math.max(0, +((+r.pt || 0) - qty).toFixed(2));
+            return { ...r, pt: nextPt, exp: nextPt > 0 ? r.exp : '' };
+          })
         : prev.recipes,
     }));
 
@@ -253,6 +262,9 @@ export default function Sales({ autoOpen, onAutoOpened }) {
   const isFormCredit = rawPaidStr !== '' && (+rawPaidStr || 0) <= 0.001;
   const paidNum = rawPaidStr !== '' ? Math.min(totalNum, Math.max(0, +rawPaidStr || 0)) : totalNum;
   const previewRem = Math.max(0, +(totalNum - paidNum).toFixed(2));
+
+  const readyRecipes = (state.recipes || []).filter((r) => (+r.pt || 0) > 0);
+  const selectedReadyRecipe = form.rid ? readyRecipes.find((r) => r.id === form.rid) : null;
 
   // Cobros hijos asociados al detalle seleccionado
   const detailPayments = detailSale
@@ -493,16 +505,21 @@ export default function Sales({ autoOpen, onAutoOpened }) {
 
             <form onSubmit={handleSave}>
               <label className="field-label">
-                Producto (opcional)
+                Origen de la venta
                 <select value={form.rid} onChange={(e) => handleProductChange(e.target.value)}>
                   <option value="">Venta libre (sin descontar stock)</option>
-                  {state.recipes.map((r) => (
+                  {readyRecipes.map((r) => (
                     <option key={r.id} value={r.id}>
-                      {r.name} {r.pt > 0 ? `(stock: ${r.pt})` : '(sin stock)'}
+                      {r.name} (stock producido: {r.pt} {r.mode === 'mold' ? 'molde(s)' : 'un.'})
                     </option>
                   ))}
                 </select>
               </label>
+              {readyRecipes.length === 0 && (
+                <div style={{ fontSize: 11.5, color: 'var(--mut)', marginTop: -4, marginBottom: 8 }}>
+                  No tienes stock producido disponible ahora. Usa Venta libre o registra un Pedido en Cocina.
+                </div>
+              )}
 
               <div className="grid-2">
                 <label className="field-label">
@@ -518,12 +535,13 @@ export default function Sales({ autoOpen, onAutoOpened }) {
                   />
                 </label>
                 <label className="field-label">
-                  {form.rid ? 'Cantidad' : 'Fecha'}
-                  {form.rid ? (
+                  {selectedReadyRecipe ? `Cantidad (máx. ${selectedReadyRecipe.pt})` : 'Fecha'}
+                  {selectedReadyRecipe ? (
                     <input
                       type="number"
                       step="any"
                       min="0.1"
+                      max={selectedReadyRecipe.pt}
                       value={form.qty}
                       onChange={(e) => handleQtyChange(e.target.value)}
                     />

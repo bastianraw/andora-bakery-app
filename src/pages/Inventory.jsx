@@ -9,7 +9,6 @@ import {
   Square,
   Wheat,
   Box,
-  CakeSlice,
   ShoppingCart,
   PackagePlus,
   Check,
@@ -47,7 +46,7 @@ const getExpBadge = (expStr) => {
 export default function Inventory({ onOpenBulk }) {
   const { state, updateState, showToast } = useApp();
   const [query, setQuery] = useState('');
-  const [view, setView] = useState('ing'); // ing | pack | pt
+  const [view, setView] = useState('ing'); // ing | pack
   const [onlyLow, setOnlyLow] = useState(false);
 
   const [editing, setEditing] = useState(null); // null | 'new' | item
@@ -311,7 +310,6 @@ export default function Inventory({ onOpenBulk }) {
 
   const ingCount = state.ings.filter((i) => i.kind !== 'pack').length;
   const packCount = state.ings.filter((i) => i.kind === 'pack').length;
-  const ptList = (state.recipes || []).filter((r) => (r.pt || 0) > 0);
 
   const filteredIngs = state.ings
     .filter((i) => {
@@ -322,10 +320,6 @@ export default function Inventory({ onOpenBulk }) {
       return true;
     })
     .sort((a, b) => a.name.localeCompare(b.name));
-
-  const filteredPt = ptList
-    .filter((r) => !query || r.name.toLowerCase().includes(query.toLowerCase()))
-    .sort((a, b) => (b.pt || 0) - (a.pt || 0));
 
   const lowInView = state.ings.filter((i) => {
     if (view === 'ing' && i.kind === 'pack') return false;
@@ -344,18 +338,16 @@ export default function Inventory({ onOpenBulk }) {
           <p className="page-sub" style={{ margin: '2px 0 0' }}>Stock directo en gramos, ml y unidades.</p>
         </div>
         <div style={{ display: 'flex', gap: 6 }}>
-          {view !== 'pt' && (
-            <button
-              className="btn ghost sm"
-              onClick={() => {
-                setSelectMode(!selectMode);
-                setSelectedIds([]);
-              }}
-            >
-              {selectMode ? 'Listo' : 'Seleccionar'}
-            </button>
-          )}
-          {!selectMode && view !== 'pt' && (
+          <button
+            className="btn ghost sm"
+            onClick={() => {
+              setSelectMode(!selectMode);
+              setSelectedIds([]);
+            }}
+          >
+            {selectMode ? 'Listo' : 'Seleccionar'}
+          </button>
+          {!selectMode && (
             <button className="btn sm" onClick={openNew}>
               <Plus size={16} /> Nuevo
             </button>
@@ -379,69 +371,30 @@ export default function Inventory({ onOpenBulk }) {
         </button>
       </div>
 
-      {/* 3 vistas: Ingredientes, Empaques, Producido */}
+      {/* 2 vistas: Ingredientes y Empaques */}
       <div className="chips">
         <button
+          type="button"
           className={`chip ${view === 'ing' ? 'on' : ''}`}
           onClick={() => { setView('ing'); setSelectMode(false); setSelectedIds([]); }}
         >
           Ingredientes ({ingCount})
         </button>
         <button
+          type="button"
           className={`chip ${view === 'pack' ? 'on' : ''}`}
           onClick={() => { setView('pack'); setSelectMode(false); setSelectedIds([]); }}
         >
           Empaques ({packCount})
         </button>
-        <button
-          className={`chip ${view === 'pt' ? 'on' : ''}`}
-          onClick={() => { setView('pt'); setSelectMode(false); setSelectedIds([]); }}
-        >
-          Producido ({ptList.length})
-        </button>
       </div>
 
-      {view !== 'pt' && (
-        <label className="chk-row" style={{ marginBottom: 10 }}>
-          <input type="checkbox" checked={onlyLow} onChange={(e) => setOnlyLow(e.target.checked)} />
-          <span>Solo los que hay que reponer ({lowInView})</span>
-        </label>
-      )}
+      <label className="chk-row" style={{ marginBottom: 10 }}>
+        <input type="checkbox" checked={onlyLow} onChange={(e) => setOnlyLow(e.target.checked)} />
+        <span>Solo los que hay que reponer ({lowInView})</span>
+      </label>
 
-      {view === 'pt' ? (
-        <div className="list-card responsive-cards">
-          {filteredPt.length === 0 ? (
-            <p className="page-sub" style={{ padding: 16, margin: 0 }}>No tienes productos terminados en stock.</p>
-          ) : (
-            filteredPt.map((r) => {
-              const expInfo = getExpBadge(r.exp);
-              const expired = r.exp && r.exp < today();
-              return (
-                <div key={r.id} className="list-row" style={{ cursor: 'default' }}>
-                  <span className={`inv-ico ${expired ? 'bad' : ''}`}>
-                    <CakeSlice size={18} />
-                  </span>
-                  <div className="row-main">
-                    <div className="row-title">{r.name}</div>
-                    <div className="row-sub">
-                      {expInfo ? expInfo.label : 'Sin fecha de vencimiento'}
-                    </div>
-                  </div>
-                  <div style={{ textAlign: 'right', flex: 'none' }}>
-                    <div style={{ fontWeight: 700, fontSize: 15 }}>
-                      {r.pt} {r.mode === 'mold' ? 'molde(s)' : 'un.'}
-                    </div>
-                    <span className={`tag ${expired ? 'bad' : 'ok'}`}>
-                      {expired ? 'Vencido' : 'Disponible'}
-                    </span>
-                  </div>
-                </div>
-              );
-            })
-          )}
-        </div>
-      ) : (
-        <div className="list-card responsive-cards">
+      <div className="list-card responsive-cards">
           {filteredIngs.length === 0 ? (
             <p className="page-sub" style={{ padding: 16, margin: 0 }}>No hay ítems en esta vista.</p>
           ) : (
@@ -501,8 +454,7 @@ export default function Inventory({ onOpenBulk }) {
               );
             })
           )}
-        </div>
-      )}
+      </div>
 
       {selectMode && selectedIds.length > 0 && (
         <div className="sticky-bar" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
