@@ -19,6 +19,7 @@ import {
   Users,
   Landmark,
   ChefHat,
+  CakeSlice,
 } from 'lucide-react';
 import { AppProvider, useApp } from './context/AppContext';
 import BottomNav from './components/BottomNav';
@@ -28,6 +29,7 @@ import Recipes from './pages/Recipes';
 import Production from './pages/Production';
 import Calculator from './pages/Calculator';
 import Inventory from './pages/Inventory';
+import Produced from './pages/Produced';
 import BulkPurchase from './pages/BulkPurchase';
 import ShoppingList from './pages/ShoppingList';
 import Sales from './pages/Sales';
@@ -39,7 +41,7 @@ import Losses from './pages/Losses';
 import Settings from './pages/Settings';
 import { formatDateShort, initials, stockStatus, today } from './lib/helpers';
 
-const STOCK_SUBS = new Set(['inv', 'bulk', 'shop']);
+const STOCK_SUBS = new Set(['inv', 'produced', 'bulk', 'shop']);
 
 const addDays = (dateStr, days) => {
   const [y, m, d] = (dateStr || today()).split('-').map(Number);
@@ -105,6 +107,8 @@ function AppContent() {
   const soonStr = addDays(todayStr, 2);
   const lowCount = (state.ings || []).filter((i) => stockStatus(i).code !== 'ok').length;
   const shopCount = (state.shoppingList || []).length;
+  const producedList = (state.recipes || []).filter((r) => (+r.pt || 0) > 0);
+  const producedUnits = +producedList.reduce((acc, r) => acc + (+r.pt || 0), 0).toFixed(2);
 
   const activeOrders = (state.orders || [])
     .filter((o) => o.st !== 'ent')
@@ -297,7 +301,7 @@ function AppContent() {
                 )}
 
                 {expPt.length > 0 && (
-                  <button className="list-row" onClick={() => navigate('stock', 'inv')}>
+                  <button className="list-row" onClick={() => navigate('stock', 'produced')}>
                     <span className="set-ico amber"><Clock size={17} /></span>
                     <div className="row-main">
                       <div className="row-title">{expPt.length} producto{expPt.length === 1 ? '' : 's'} por vencer</div>
@@ -387,7 +391,20 @@ function AppContent() {
               <div className="set-body">
                 <div className="set-title">Inventario</div>
                 <div className="set-sub">
-                  {state.ings.length} ítems {lowCount > 0 ? `· ${lowCount} por reponer` : '· Todo al día'}
+                  {state.ings.length} insumos y empaques {lowCount > 0 ? `· ${lowCount} por reponer` : '· Todo al día'}
+                </div>
+              </div>
+              <ChevronRight size={17} color="var(--mut)" />
+            </button>
+
+            <button className="set-row" onClick={() => setSub('produced')}>
+              <span className="set-ico amber"><CakeSlice size={18} /></span>
+              <div className="set-body">
+                <div className="set-title">Producido</div>
+                <div className="set-sub">
+                  {producedList.length > 0
+                    ? `${producedList.length} producto(s) · ${producedUnits} un. listas para vender`
+                    : 'Sin productos terminados en stock'}
                 </div>
               </div>
               <ChevronRight size={17} color="var(--mut)" />
@@ -420,6 +437,13 @@ function AppContent() {
         <>
           <BackToHub label="Almacén" />
           <Inventory onOpenBulk={() => setSub('bulk')} />
+        </>
+      )}
+
+      {tab === 'stock' && sub === 'produced' && (
+        <>
+          <BackToHub label="Almacén" />
+          <Produced onGoProduce={() => openProductionFor(null, null)} />
         </>
       )}
 
