@@ -1,0 +1,439 @@
+import { useState } from 'react';
+import {
+  BookOpen,
+  ClipboardCheck,
+  Calculator as CalcIcon,
+  Boxes,
+  ShoppingCart,
+  PackagePlus,
+  Receipt,
+  Wallet,
+  ShoppingBag,
+  Trash2,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  AlertTriangle,
+  Sparkles,
+  User,
+  Users,
+  Landmark,
+} from 'lucide-react';
+import { AppProvider, useApp } from './context/AppContext';
+import BottomNav from './components/BottomNav';
+import Home from './pages/Home';
+import Analytics from './pages/Analytics';
+import Recipes from './pages/Recipes';
+import Production from './pages/Production';
+import Calculator from './pages/Calculator';
+import Inventory from './pages/Inventory';
+import BulkPurchase from './pages/BulkPurchase';
+import ShoppingList from './pages/ShoppingList';
+import Sales from './pages/Sales';
+import Expenses from './pages/Expenses';
+import Orders from './pages/Orders';
+import Customers from './pages/Customers';
+import Accounts from './pages/Accounts';
+import Losses from './pages/Losses';
+import Settings from './pages/Settings';
+import { formatDateShort, initials, stockStatus, today } from './lib/helpers';
+
+function AppContent() {
+  const { user, syncStatus, state } = useApp();
+  const [tab, setTab] = useState('home');
+  const [sub, setSub] = useState(null);
+  const [targetRecipeId, setTargetRecipeId] = useState(null);
+  const [logoError, setLogoError] = useState(false);
+
+  const [openSaleNow, setOpenSaleNow] = useState(false);
+  const [openExpNow, setOpenExpNow] = useState(false);
+  const [openNewRecipeNow, setOpenNewRecipeNow] = useState(false);
+
+  const navigate = (nextTab, nextSub = null, recipeId = null) => {
+    setTab(nextTab);
+    setSub(nextSub);
+    setTargetRecipeId(recipeId);
+    window.scrollTo(0, 0);
+  };
+
+  const handleTabChange = (nextTab) => {
+    setTab(nextTab);
+    setSub(null);
+    setTargetRecipeId(null);
+    window.scrollTo(0, 0);
+  };
+
+  const handleQuickAction = (action) => {
+    if (action === 'prod') {
+      navigate('kitchen', 'prod');
+    } else if (action === 'recipe') {
+      navigate('kitchen', 'recipes');
+      setOpenNewRecipeNow(true);
+    } else if (action === 'sale') {
+      navigate('ops', 'sales');
+      setOpenSaleNow(true);
+    } else if (action === 'expense') {
+      navigate('ops', 'exp');
+      setOpenExpNow(true);
+    }
+  };
+
+  const todayStr = today();
+  const lowCount = (state.ings || []).filter((i) => stockStatus(i).code !== 'ok').length;
+  const shopCount = (state.shoppingList || []).length;
+  const activeOrders = (state.orders || [])
+    .filter((o) => o.st !== 'ent')
+    .sort((a, b) => (a.due || '9').localeCompare(b.due || '9'));
+  const pendOrders = activeOrders.length;
+  const expPt = (state.recipes || []).filter((r) => (r.pt || 0) > 0 && r.exp && r.exp <= todayStr);
+
+  // Nombre / iniciales para el círculo de usuario
+  const userName = (state.prefs?.userName || '').trim() || (user?.email ? user.email.split('@')[0] : '');
+  const avatarText = userName ? initials(userName) : '';
+  const syncTitle = user
+    ? syncStatus === 'synced'
+      ? `Conectado (${user.email}) · Nube activa`
+      : `Conectado (${user.email}) · ${syncStatus}`
+    : 'Modo local · Toca para iniciar sesión en Ajustes';
+
+  const BackToHub = ({ label }) => (
+    <button className="back-btn" onClick={() => setSub(null)}>
+      <ChevronLeft size={15} /> {label}
+    </button>
+  );
+
+  return (
+    <div className="app-shell">
+      <header className="app-header">
+        {!logoError ? (
+          <img
+            src="/AndoraLogo.svg"
+            alt={state.prefs?.bizName || 'Andora Bakery'}
+            className="brand-logo"
+            onError={() => setLogoError(true)}
+            onClick={() => handleTabChange('home')}
+            style={{ cursor: 'pointer' }}
+          />
+        ) : (
+          <span className="brand-title" onClick={() => handleTabChange('home')} style={{ cursor: 'pointer' }}>
+            {state.prefs?.bizName || 'ANDORA BAKERY'}
+          </span>
+        )}
+
+        <button
+          type="button"
+          className={`user-avatar-btn ${user ? 'synced' : ''}`}
+          onClick={() => handleTabChange('settings')}
+          title={syncTitle}
+          aria-label="Cuenta y ajustes"
+        >
+          {avatarText ? avatarText : <User size={16} />}
+          <span
+            className={`sync-dot ${
+              user ? (syncStatus === 'synced' ? 'ok' : 'warn') : ''
+            }`}
+          />
+        </button>
+      </header>
+
+      {/* INICIO + ANALYTICS */}
+      {tab === 'home' && !sub && <Home onNavigate={navigate} />}
+      {tab === 'home' && sub === 'analytics' && (
+        <>
+          <BackToHub label="Inicio" />
+          <Analytics />
+        </>
+      )}
+
+      {/* COCINA (HUB + EN TU COCINA HOY) */}
+      {tab === 'kitchen' && !sub && (
+        <div>
+          <h1 className="page-title editorial">Cocina</h1>
+          <p className="page-sub">Del ingrediente al postre, todo calculado.</p>
+
+          <div className="list-card">
+            <button className="set-row" onClick={() => setSub('recipes')}>
+              <span className="set-ico"><BookOpen size={18} /></span>
+              <div className="set-body">
+                <div className="set-title">Recetas</div>
+                <div className="set-sub">{state.recipes.length} recetas con costos, fotos y pasos</div>
+              </div>
+              <ChevronRight size={17} color="var(--mut)" />
+            </button>
+
+            <button className="set-row" onClick={() => setSub('prod')}>
+              <span className="set-ico green"><ClipboardCheck size={18} /></span>
+              <div className="set-body">
+                <div className="set-title">Registrar producción</div>
+                <div className="set-sub">Hornear lotes o armar lista de faltantes</div>
+              </div>
+              <ChevronRight size={17} color="var(--mut)" />
+            </button>
+
+            <button className="set-row" onClick={() => setSub('orders')}>
+              <span className="set-ico"><ShoppingBag size={18} /></span>
+              <div className="set-body">
+                <div className="set-title">Pedidos</div>
+                <div className="set-sub">
+                  {pendOrders > 0 ? `${pendOrders} pedido(s) activo(s)` : 'Sin pedidos pendientes'}
+                </div>
+              </div>
+              <ChevronRight size={17} color="var(--mut)" />
+            </button>
+
+            <button className="set-row" onClick={() => setSub('calc')}>
+              <span className="set-ico lime"><CalcIcon size={18} /></span>
+              <div className="set-body">
+                <div className="set-title">Calculadora de precios</div>
+                <div className="set-sub">Simula márgenes, rendimientos y precios</div>
+              </div>
+              <ChevronRight size={17} color="var(--mut)" />
+            </button>
+
+            <button className="set-row" onClick={() => setSub('loss')}>
+              <span className="set-ico amber"><Trash2 size={18} /></span>
+              <div className="set-body">
+                <div className="set-title">Mermas</div>
+                <div className="set-sub">Registro de pérdidas y descuento de stock</div>
+              </div>
+              <ChevronRight size={17} color="var(--mut)" />
+            </button>
+          </div>
+
+          <div className="set-group-title">En tu cocina hoy</div>
+          <div className="list-card">
+            {activeOrders.length === 0 && lowCount === 0 && expPt.length === 0 ? (
+              <div className="list-row" style={{ cursor: 'default' }}>
+                <span className="set-ico green"><Sparkles size={17} /></span>
+                <div className="row-main">
+                  <div className="row-title">Todo listo para hornear</div>
+                  <div className="row-sub">Sin pedidos urgentes ni insumos bajos.</div>
+                </div>
+              </div>
+            ) : (
+              <>
+                {activeOrders.slice(0, 3).map((o) => (
+                  <button key={o.id} className="list-row" onClick={() => setSub('orders')}>
+                    <span className="set-ico"><Clock size={17} /></span>
+                    <div className="row-main">
+                      <div className="row-title">{o.desc} — {o.cust}</div>
+                      <div className="row-sub">Entrega: {formatDateShort(o.due)}</div>
+                    </div>
+                    <span className={`tag ${o.st === 'listo' ? 'lime' : 'warn'}`}>
+                      {o.st === 'listo' ? 'Listo' : 'Pendiente'}
+                    </span>
+                  </button>
+                ))}
+
+                {lowCount > 0 && (
+                  <button className="list-row" onClick={() => navigate('ops', 'inv')}>
+                    <span className="set-ico red"><AlertTriangle size={17} /></span>
+                    <div className="row-main">
+                      <div className="row-title">{lowCount} insumo{lowCount === 1 ? '' : 's'} por reponer</div>
+                      <div className="row-sub">Revisa tu inventario antes de hornear</div>
+                    </div>
+                    <ChevronRight size={16} color="var(--mut)" />
+                  </button>
+                )}
+
+                {expPt.length > 0 && (
+                  <button className="list-row" onClick={() => navigate('ops', 'inv')}>
+                    <span className="set-ico amber"><Clock size={17} /></span>
+                    <div className="row-main">
+                      <div className="row-title">{expPt.length} producto{expPt.length === 1 ? '' : 's'} por vencer</div>
+                      <div className="row-sub">{expPt.map((r) => r.name).join(', ')}</div>
+                    </div>
+                    <ChevronRight size={16} color="var(--mut)" />
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {tab === 'kitchen' && sub === 'recipes' && (
+        <Recipes
+          autoNew={openNewRecipeNow}
+          onAutoNewDone={() => setOpenNewRecipeNow(false)}
+          initialRecipeId={targetRecipeId}
+          onClearInitialRecipe={() => setTargetRecipeId(null)}
+          onPrepare={() => setSub('prod')}
+          onBackToHub={() => setSub(null)}
+        />
+      )}
+
+      {tab === 'kitchen' && sub === 'prod' && (
+        <>
+          <BackToHub label="Cocina" />
+          <Production onGoShopping={() => navigate('ops', 'shop')} />
+        </>
+      )}
+
+      {tab === 'kitchen' && sub === 'calc' && (
+        <>
+          <BackToHub label="Cocina" />
+          <Calculator />
+        </>
+      )}
+
+      {tab === 'kitchen' && sub === 'orders' && (
+        <>
+          <BackToHub label="Cocina" />
+          <Orders onOpenCustomers={() => navigate('ops', 'customers')} />
+        </>
+      )}
+
+      {tab === 'kitchen' && sub === 'loss' && (
+        <>
+          <BackToHub label="Cocina" />
+          <Losses />
+        </>
+      )}
+
+      {/* GESTIÓN */}
+      {tab === 'ops' && !sub && (
+        <div>
+          <h1 className="page-title editorial">Gestión</h1>
+          <p className="page-sub">Inventario, compras, finanzas y pedidos del día a día.</p>
+
+          <div className="set-group-title">Stock y abastecimiento</div>
+          <div className="list-card">
+            <button className="set-row" onClick={() => setSub('inv')}>
+              <span className="set-ico green"><Boxes size={18} /></span>
+              <div className="set-body">
+                <div className="set-title">Inventario</div>
+                <div className="set-sub">
+                  {state.ings.length} ítems {lowCount > 0 ? `· ${lowCount} por reponer` : '· Todo al día'}
+                </div>
+              </div>
+              <ChevronRight size={17} color="var(--mut)" />
+            </button>
+
+            <button className="set-row" onClick={() => setSub('bulk')}>
+              <span className="set-ico"><PackagePlus size={18} /></span>
+              <div className="set-body">
+                <div className="set-title">Compra en lote (Re-stock)</div>
+                <div className="set-sub">Ingresa varios productos, precios y 1 solo gasto</div>
+              </div>
+              <ChevronRight size={17} color="var(--mut)" />
+            </button>
+
+            <button className="set-row" onClick={() => setSub('shop')}>
+              <span className="set-ico lime"><ShoppingCart size={18} /></span>
+              <div className="set-body">
+                <div className="set-title">Lista de compras</div>
+                <div className="set-sub">
+                  {shopCount > 0 ? `${shopCount} producto(s) pendiente(s)` : 'Sin faltantes pendientes'}
+                </div>
+              </div>
+              <ChevronRight size={17} color="var(--mut)" />
+            </button>
+          </div>
+
+          <div className="set-group-title">Ventas y operaciones</div>
+          <div className="list-card">
+            <button className="set-row" onClick={() => setSub('sales')}>
+              <span className="set-ico green"><Receipt size={18} /></span>
+              <div className="set-body">
+                <div className="set-title">Ventas</div>
+                <div className="set-sub">Ingresos con Yape, Plin, depósito o efectivo</div>
+              </div>
+              <ChevronRight size={17} color="var(--mut)" />
+            </button>
+
+            <button className="set-row" onClick={() => setSub('exp')}>
+              <span className="set-ico red"><Wallet size={18} /></span>
+              <div className="set-body">
+                <div className="set-title">Gastos</div>
+                <div className="set-sub">Fijos, variables y control de caja chica</div>
+              </div>
+              <ChevronRight size={17} color="var(--mut)" />
+            </button>
+
+            <button className="set-row" onClick={() => setSub('accounts')}>
+              <span className="set-ico"><Landmark size={18} /></span>
+              <div className="set-body">
+                <div className="set-title">Cuentas y saldos</div>
+                <div className="set-sub">Yape, Plin, efectivo, depósito y transferencias</div>
+              </div>
+              <ChevronRight size={17} color="var(--mut)" />
+            </button>
+
+            <button className="set-row" onClick={() => setSub('customers')}>
+              <span className="set-ico lime"><Users size={18} /></span>
+              <div className="set-body">
+                <div className="set-title">Clientes y deudores</div>
+                <div className="set-sub">
+                  {(state.customers || []).filter((c) => c.frequent).length} frecuente(s) · historial de compras y pagos
+                </div>
+              </div>
+              <ChevronRight size={17} color="var(--mut)" />
+            </button>
+
+          </div>
+        </div>
+      )}
+
+      {tab === 'ops' && sub === 'inv' && (
+        <>
+          <BackToHub label="Gestión" />
+          <Inventory onOpenBulk={() => setSub('bulk')} />
+        </>
+      )}
+
+      {tab === 'ops' && sub === 'bulk' && (
+        <>
+          <BackToHub label="Gestión" />
+          <BulkPurchase onDone={() => setSub('inv')} />
+        </>
+      )}
+
+      {tab === 'ops' && sub === 'shop' && (
+        <>
+          <BackToHub label="Gestión" />
+          <ShoppingList onOpenBulk={() => setSub('bulk')} />
+        </>
+      )}
+
+      {tab === 'ops' && sub === 'sales' && (
+        <>
+          <BackToHub label="Gestión" />
+          <Sales autoOpen={openSaleNow} onAutoOpened={() => setOpenSaleNow(false)} />
+        </>
+      )}
+
+      {tab === 'ops' && sub === 'exp' && (
+        <>
+          <BackToHub label="Gestión" />
+          <Expenses autoOpen={openExpNow} onAutoOpened={() => setOpenExpNow(false)} />
+        </>
+      )}
+
+      {tab === 'ops' && sub === 'accounts' && (
+        <>
+          <BackToHub label="Gestión" />
+          <Accounts />
+        </>
+      )}
+
+      {tab === 'ops' && sub === 'customers' && (
+        <Customers onBackToHub={() => setSub(null)} />
+      )}
+
+
+      {/* AJUSTES */}
+      {tab === 'settings' && <Settings />}
+
+      <BottomNav tab={tab} setTab={handleTabChange} onQuickAction={handleQuickAction} />
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <AppProvider>
+      <AppContent />
+    </AppProvider>
+  );
+}

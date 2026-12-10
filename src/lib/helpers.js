@@ -1,0 +1,264 @@
+export const MONTHS = [
+  'Enero',
+  'Febrero',
+  'Marzo',
+  'Abril',
+  'Mayo',
+  'Junio',
+  'Julio',
+  'Agosto',
+  'Septiembre',
+  'Octubre',
+  'Noviembre',
+  'Diciembre',
+];
+export const MONTHS_SHORT = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+export const DAYS_SHORT = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+export const PAY_METHODS = ['Yape', 'Plin', 'Depósito', 'Efectivo'];
+
+export const UNIT_INFO = {
+  g: { label: 'gramos (g)', short: 'g', base: 'g', factor: 1, priceUnit: 'kg', priceFactor: 1000 },
+  kg: { label: 'kilogramos (kg)', short: 'kg', base: 'g', factor: 1000, priceUnit: 'kg', priceFactor: 1 },
+  ml: { label: 'mililitros (ml)', short: 'ml', base: 'ml', factor: 1, priceUnit: 'L', priceFactor: 1000 },
+  l: { label: 'litros (L)', short: 'L', base: 'ml', factor: 1000, priceUnit: 'L', priceFactor: 1 },
+  un: { label: 'unidades (un)', short: 'un', base: 'un', factor: 1, priceUnit: 'un', priceFactor: 1 },
+  cm: { label: 'centímetros (cm)', short: 'cm', base: 'cm', factor: 1, priceUnit: 'm', priceFactor: 100 },
+};
+
+export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+
+export const today = () => {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+};
+
+export const money = (n) => {
+  const val = Number(n) || 0;
+  const sign = val < 0 ? '-' : '';
+  const abs = Math.abs(val).toLocaleString('en-US', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+  return `${sign}S/ ${abs}`;
+};
+
+export const formatQty = (q, unit = 'g') => {
+  const n = Number(q) || 0;
+  const u = UNIT_INFO[unit]?.short || unit || '';
+  const formatted = Number.isInteger(n) ? String(n) : String(+n.toFixed(2));
+  return `${formatted} ${u}`.trim();
+};
+
+export const initials = (name = '') => {
+  const parts = String(name).trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'AB';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[1][0]).toUpperCase();
+};
+
+export const monthLabel = (ym) => {
+  if (!ym || ym.length < 7) return '';
+  const [y, m] = ym.split('-').map(Number);
+  const d = new Date(y, (m || 1) - 1, 1);
+  return d.toLocaleDateString('es-PE', { month: 'long', year: 'numeric' });
+};
+
+export const shiftMonth = (ym, delta) => {
+  const [y, m] = (ym || today().slice(0, 7)).split('-').map(Number);
+  const d = new Date(y, (m || 1) - 1 + delta, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+};
+
+/**
+ * Formatea una fecha YYYY-MM-DD como "Mié 16 Dic"
+ */
+export const formatDateShort = (dateStr) => {
+  if (!dateStr) return 'Sin fecha';
+  const parts = String(dateStr).slice(0, 10).split('-').map(Number);
+  if (parts.length !== 3 || parts.some(isNaN)) return String(dateStr);
+  const d = new Date(parts[0], parts[1] - 1, parts[2]);
+  if (isNaN(d.getTime())) return String(dateStr);
+  return `${DAYS_SHORT[d.getDay()]} ${d.getDate()} ${MONTHS_SHORT[d.getMonth()]}`;
+};
+
+/**
+ * Formatea una fecha YYYY-MM-DD y opcionalmente un timestamp (ms) como "Mié 16 Dic | 6:06 pm"
+ */
+export const formatDateTime = (dateStr, ts) => {
+  const base = dateStr
+    ? formatDateShort(dateStr)
+    : ts
+    ? formatDateShort(new Date(ts).toISOString().slice(0, 10))
+    : 'Sin fecha';
+  if (!ts) return base;
+  const d = new Date(ts);
+  if (isNaN(d.getTime())) return base;
+  let h = d.getHours();
+  const min = String(d.getMinutes()).padStart(2, '0');
+  const ampm = h >= 12 ? 'pm' : 'am';
+  h = h % 12 || 12;
+  return `${base} | ${h}:${min} ${ampm}`;
+};
+
+export const recipeCategory = (r) => (r?.cat || '').trim() || 'General';
+
+export const stockStatus = (item) => {
+  const stock = Number(item?.stock) || 0;
+  const min = Number(item?.min) || 0;
+  if (stock <= 0) return { code: 'bad', label: 'Agotado' };
+  if (min > 0 && stock <= min) return { code: 'warn', label: 'Bajo' };
+  return { code: 'ok', label: 'OK' };
+};
+
+export const calcRecipe = (recipe, ings = [], priceOverrides = {}) => {
+  const ingMap = new Map(ings.map((i) => [i.id, i]));
+  const costLines = (lines = []) =>
+    lines.reduce((acc, l) => {
+      const item = ingMap.get(l.i);
+      const q = Number(l.q) || 0;
+      const unitPrice =
+        priceOverrides && priceOverrides[l.i] !== undefined
+          ? Number(priceOverrides[l.i]) || 0
+          : item
+          ? Number(item.price) || 0
+          : Number(l.p) || 0;
+      return acc + q * unitPrice;
+    }, 0);
+
+  const ingCost = costLines(recipe?.lines || []);
+  const empCost = costLines(recipe?.empLines || []);
+  const mermaPct = Number(recipe?.merma ?? 0) || 0;
+  const svcPct = Number(recipe?.svc ?? 0) || 0;
+  const ganPct = Number(recipe?.gan ?? 0) || 0;
+
+  const mermaCost = ingCost * (mermaPct / 100);
+  const svcCost = ingCost * (svcPct / 100);
+  const totalBatch = ingCost + mermaCost + empCost + svcCost;
+  const units = Math.max(0.01, Number(recipe?.units) || 1);
+  const costUnit = totalBatch / units;
+  const priceUnit = costUnit * (1 + ganPct / 100);
+  const gainUnit = priceUnit - costUnit;
+  const marginPct = priceUnit > 0 ? (gainUnit / priceUnit) * 100 : 0;
+
+  const mold = recipe?.mode === 'mold';
+  const slices = Math.max(1, Number(recipe?.slices) || 8);
+  const totalSlices = units * slices;
+  const sliceEmpCost = costLines(recipe?.sliceEmpLines || []);
+  const sliceBase = mold ? costUnit / slices + sliceEmpCost : costUnit;
+  const sliceGanPct = Number(recipe?.sliceGan ?? ganPct) || 0;
+  const slicePrice = mold ? sliceBase * (1 + sliceGanPct / 100) : priceUnit;
+  const sliceGain = slicePrice - sliceBase;
+
+  return {
+    ingCost,
+    mermaPct,
+    mermaCost,
+    empCost,
+    svcCost,
+    totalBatch,
+    units,
+    costUnit,
+    priceUnit,
+    gainUnit,
+    marginPct,
+    mold,
+    slices,
+    totalSlices,
+    sliceBase,
+    sliceGanPct,
+    sliceGain,
+    slicePrice,
+  };
+};
+
+export const calcBizMoney = (state) => {
+  const cap = Number(state?.capital) || 0;
+  const fin = state?.fin || [];
+  const totalIn = fin.filter((f) => f.type === 'in').reduce((a, f) => a + (+f.amount || 0), 0);
+  const totalOut = fin.filter((f) => f.type === 'out').reduce((a, f) => a + (+f.amount || 0), 0);
+  const total = +(cap + totalIn - totalOut).toFixed(2);
+  const caja = Math.max(0, Number(state?.caja?.disponible) || 0);
+  const operating = +(total - caja).toFixed(2);
+  return { total, caja, operating, totalIn, totalOut };
+};
+
+export const calcCajaImpact = (arg1, arg2, arg3) => {
+  let amount = 0;
+  let source = 'gen';
+  let state = {};
+
+  if (typeof arg1 === 'object' && arg1 !== null) {
+    state = arg1;
+    amount = Math.max(0, Number(arg2) || 0);
+  } else {
+    amount = Math.max(0, Number(arg1) || 0);
+    source = arg2 || 'gen';
+    state = arg3 || {};
+  }
+
+  const biz = calcBizMoney(state);
+  if (source === 'caja') {
+    const fromCaja = Math.min(amount, biz.caja);
+    const newCaja = Math.max(0, +(biz.caja - amount).toFixed(2));
+    const short = Math.max(0, +(amount - biz.total).toFixed(2));
+    return {
+      needsWarning: true,
+      touchesCaja: true,
+      fromCaja,
+      newCaja,
+      short,
+      fromOperating: 0,
+      remainingOperating: biz.operating,
+    };
+  }
+
+  const fromOperating = Math.max(0, Math.min(amount, biz.operating));
+  const fromCaja = Math.min(biz.caja, Math.max(0, +(amount - fromOperating).toFixed(2)));
+  const newCaja = Math.max(0, +(biz.caja - fromCaja).toFixed(2));
+  const short = Math.max(0, +(amount - biz.total).toFixed(2));
+  const needsWarning = fromCaja > 0.01 || short > 0.01;
+
+  return {
+    needsWarning,
+    touchesCaja: fromCaja > 0.01,
+    fromCaja,
+    newCaja,
+    short,
+    fromOperating,
+    remainingOperating: +(biz.operating - amount).toFixed(2),
+  };
+};
+
+export const compressImage = (file, maxWidth = 800, quality = 0.72) =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const img = new Image();
+      img.onload = () => {
+        const scale = Math.min(1, maxWidth / img.width);
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL('image/jpeg', quality));
+      };
+      img.onerror = reject;
+      img.src = ev.target.result;
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+
+export const recipesUsingItem = (itemId, recipes = []) => {
+  if (!itemId) return [];
+  return (recipes || []).filter(
+    (r) =>
+      (r.lines || []).some((l) => l.i === itemId) ||
+      (r.empLines || []).some((l) => l.i === itemId) ||
+      (r.sliceEmpLines || []).some((l) => l.i === itemId)
+  );
+};

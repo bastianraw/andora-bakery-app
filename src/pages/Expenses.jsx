@@ -1,0 +1,330 @@
+import { useEffect, useState } from 'react';
+import { Plus, X, Trash2, Check, AlertTriangle } from 'lucide-react';
+import { useApp } from '../context/AppContext';
+import MonthPicker from '../components/MonthPicker';
+import {PAY_METHODS, calcCajaImpact, money, today, uid, formatDateTime} from '../lib/helpers';
+
+export default function Expenses({ autoOpen, onAutoOpened }) {
+  const { state, updateState, showToast } = useApp();
+  const curMonth = today().slice(0, 7);
+  const [month, setMonth] = useState(curMonth);
+  const [groupMode, setGroupMode] = useState('list'); // list | type
+  const [open, setOpen] = useState(false);
+  const [cajaWarn, setCajaWarn] = useState(null);
+
+  const [form, setForm] = useState({
+    concept: '',
+    amount: '',
+    date: today(),
+    cost: 'variable',
+    payMethod: 'Yape',
+    source: 'gen',
+  });
+
+  useEffect(() => {
+    if (autoOpen) {
+      openNew();
+      onAutoOpened?.();
+    }
+  }, [autoOpen]);
+
+  const openNew = () => {
+    setForm({
+      concept: '',
+      amount: '',
+      date: month === curMonth ? today() : `${month}-01`,
+      cost: 'variable',
+      payMethod: 'Yape',
+      source: 'gen',
+    });
+    setOpen(true);
+  };
+
+  const commitExpense = (amount, impact) => {
+    const concept = form.concept.trim() || 'Gasto';
+    const dateVal = form.date || today();
+    const entry = {
+      id: uid(),
+      date: dateVal,
+      ts: Date.now(),
+      type: 'out',
+      cost: form.cost,
+      concept,
+      amount,
+      payMethod: form.payMethod,
+      fromCaja: impact?.fromCaja || 0,
+    };
+
+    updateState((prev) => ({
+      ...prev,
+      fin: [...(prev.fin || []), entry],
+      caja:
+        impact?.fromCaja > 0
+          ? { ...(prev.caja || { asignado: 0, disponible: 0 }), disponible: impact.newCaja }
+          : prev.caja,
+    }));
+
+    setMonth(dateVal.slice(0, 7));
+    setOpen(false);
+    setCajaWarn(null);
+    showToast('Gasto registrado');
+  };
+
+  const handleSave = (e) => {
+    e.preventDefault();
+    const amount = +form.amount;
+    if (!(amount > 0)) return showToast('Escribe un monto válido');
+
+    const impact = calcCajaImpact(amount, form.source, state);
+    if (impact.needsWarning) {
+      setCajaWarn({ amount, impact });
+      return;
+    }
+    commitExpense(amount, impact);
+  };
+
+  const handleDelete = (item) => {
+    updateState((prev) => ({
+      ...prev,
+      fin: (prev.fin || []).filter((f) => f.id !== item.id),
+      caja:
+        item.fromCaja > 0
+          ? {
+              ...(prev.caja || { asignado: 0, disponible: 0 }),
+              disponible: +((prev.caja?.disponible || 0) + item.fromCaja).toFixed(2),
+            }
+          : prev.caja,
+    }));
+    showToast(item.fromCaja > 0 ? 'Gasto eliminado y caja chica restaurada' : 'Gasto eliminado');
+  };
+
+  const monthFin = (state.fin || []).filter((f) => (f.date || '').startsWith(month));
+  const monthExpenses = monthFin
+    .filter((f) => f.type === 'out')
+    .sort((a, b) => (b.ts || 0) - (a.ts || 0));
+
+  const monthTotal = monthExpenses.reduce((acc, g) => acc + (+g.amount || 0), 0);
+  const monthLosses = monthFin
+    .filter((f) => f.type === 'loss')
+    .reduce((acc, l) => acc + (+l.amount || 0), 0);
+
+  const renderRow = (g) => (
+    <div key={g.id} className="list-row" style={{ cursor: 'default' }}>
+      <div className="row-main">
+        <div className="row-title">{g.concept}</div>
+        <div className="row-sub">{formatDateTime(g.date, g.ts)}</div>
+        <div className="tag-row">
+          {g.cost && <span className="tag">{g.cost === 'fijo' ? 'Fijo' : 'Variable'}</span>}
+          {g.payMethod && <span className="tag">{g.payMethod}</span>}
+          {g.fromCaja > 0 && <span className="tag warn">Caja chica {money(g.fromCaja)}</span>}
+        </div>
+      </div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flex: 'none' }}>
+        <strong style={{ color: 'var(--bad)', fontSize: 15 }}>−{money(g.amount)}</strong>
+        <button
+          className="icon-btn"
+          style={{ width: 32, height: 32 }}
+          onClick={() => handleDelete(g)}
+          aria-label="Eliminar gasto"
+        >
+          <Trash2 size={15} />
+        </button>
+      </div>
+    </div>
+  );
+
+  const fijos = monthExpenses.filter((g) => g.cost === 'fijo');
+  const variables = monthExpenses.filter((g) => g.cost === 'variable');
+  const otros = monthExpenses.filter((g) => g.cost !== 'fijo' && g.cost !== 'variable');
+
+  return (
+    <div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+        <div>
+          <h1 className="page-title" style={{ margin: 0 }}>Gastos</h1>
+          <p className="page-sub" style={{ margin: '2px 0 0' }}>Costos fijos, variables y caja chica.</p>
+        </div>
+        <button className="btn sm" onClick={openNew}>
+          <Plus size={16} /> Gasto
+        </button>
+      </div>
+
+      {/* Tarjeta resumen con MonthPicker integrado */}
+      <div className="card">
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+          <span style={{ fontSize: 12.5, color: 'var(--mut)', fontWeight: 600 }}>Gastos del mes</span>
+          <MonthPicker value={month} onChange={setMonth} maxMonth={curMonth} />
+        </div>
+        <div style={{ fontSize: 30, fontWeight: 700, color: 'var(--ink)' }}>{money(monthTotal)}</div>
+        <div style={{ fontSize: 12.5, color: 'var(--mut)', marginTop: 2 }}>
+          {monthExpenses.length} movimiento{monthExpenses.length === 1 ? '' : 's'}
+          {monthLosses > 0 ? ` · más ${money(monthLosses)} en mermas` : ''}
+        </div>
+      </div>
+
+      <div className="seg-pill" style={{ marginBottom: 12 }}>
+        <button type="button" className={groupMode === 'list' ? 'on' : ''} onClick={() => setGroupMode('list')}>
+          Por fecha
+        </button>
+        <button type="button" className={groupMode === 'type' ? 'on' : ''} onClick={() => setGroupMode('type')}>
+          Por tipo (Fijo / Variable)
+        </button>
+      </div>
+
+      {monthExpenses.length === 0 ? (
+        <div className="card">
+          <p className="page-sub" style={{ margin: 0 }}>Sin gastos registrados en este mes.</p>
+        </div>
+      ) : groupMode === 'list' ? (
+        <div className="list-card">{monthExpenses.map(renderRow)}</div>
+      ) : (
+        <>
+          {fijos.length > 0 && (
+            <>
+              <div className="set-group-title">
+                Costos fijos · {money(fijos.reduce((a, g) => a + (+g.amount || 0), 0))}
+              </div>
+              <div className="list-card">{fijos.map(renderRow)}</div>
+            </>
+          )}
+          {variables.length > 0 && (
+            <>
+              <div className="set-group-title">
+                Costos variables · {money(variables.reduce((a, g) => a + (+g.amount || 0), 0))}
+              </div>
+              <div className="list-card">{variables.map(renderRow)}</div>
+            </>
+          )}
+          {otros.length > 0 && (
+            <>
+              <div className="set-group-title">
+                Sin clasificar · {money(otros.reduce((a, g) => a + (+g.amount || 0), 0))}
+              </div>
+              <div className="list-card">{otros.map(renderRow)}</div>
+            </>
+          )}
+        </>
+      )}
+
+      {open && (
+        <div className="modal-backdrop" onClick={() => setOpen(false)}>
+          <div className="modal-box" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <h3>Registrar gasto</h3>
+              <button className="icon-btn" onClick={() => setOpen(false)}><X size={18} /></button>
+            </div>
+
+            <form onSubmit={handleSave}>
+              <label className="field-label">
+                Descripción
+                <input
+                  value={form.concept}
+                  onChange={(e) => setForm({ ...form, concept: e.target.value })}
+                  placeholder="Ej. Gas, luz, delivery, empaques..."
+                  required
+                />
+              </label>
+
+              <div className="grid-2">
+                <label className="field-label">
+                  Monto (S/)
+                  <input
+                    type="number"
+                    step="any"
+                    min="0"
+                    placeholder="0.00"
+                    value={form.amount}
+                    onChange={(e) => setForm({ ...form, amount: e.target.value })}
+                    required
+                  />
+                </label>
+                <label className="field-label">
+                  Fecha
+                  <input type="date" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} />
+                </label>
+              </div>
+
+              <div className="seg-pill" style={{ marginTop: 4 }}>
+                <button
+                  type="button"
+                  className={form.cost === 'variable' ? 'on' : ''}
+                  onClick={() => setForm({ ...form, cost: 'variable' })}
+                >
+                  Costo variable
+                </button>
+                <button
+                  type="button"
+                  className={form.cost === 'fijo' ? 'on' : ''}
+                  onClick={() => setForm({ ...form, cost: 'fijo' })}
+                >
+                  Costo fijo
+                </button>
+              </div>
+
+              <div style={{ marginBottom: 10 }}>
+                <div style={{ fontSize: 12, color: 'var(--mut)', marginBottom: 5 }}>Forma de pago</div>
+                <div className="chips" style={{ paddingBottom: 2, marginBottom: 0 }}>
+                  {PAY_METHODS.map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      className={`chip ${form.payMethod === m ? 'on' : ''}`}
+                      onClick={() => setForm({ ...form, payMethod: m })}
+                    >
+                      {m}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <label className="field-label">
+                Pagado desde
+                <select value={form.source} onChange={(e) => setForm({ ...form, source: e.target.value })}>
+                  <option value="gen">Disponible para operar</option>
+                  <option value="caja">
+                    Fondo de caja chica (disponible: {money(state.caja?.disponible || 0)})
+                  </option>
+                </select>
+              </label>
+
+              <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 14 }}>
+                <button type="button" className="btn ghost sm" onClick={() => setOpen(false)}>Cancelar</button>
+                <button type="submit" className="btn sm"><Check size={15} /> Guardar</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {cajaWarn && (
+        <div className="modal-backdrop" onClick={() => setCajaWarn(null)}>
+          <div className="modal-box" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <h3 style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--warn)' }}>
+                <AlertTriangle size={19} /> Aviso de caja chica
+              </h3>
+            </div>
+            <p style={{ fontSize: 14, marginTop: 0 }}>
+              Este gasto de <strong>{money(cajaWarn.amount)}</strong>{' '}
+              {form.source === 'caja'
+                ? 'se descontará de tu fondo de caja chica.'
+                : 'supera tu dinero disponible para operar.'}
+              {cajaWarn.impact.fromCaja > 0 && (
+                <> Se tomarán <strong>{money(cajaWarn.impact.fromCaja)}</strong> de tu caja chica (quedará en {money(cajaWarn.impact.newCaja)}).</>
+              )}
+              {cajaWarn.impact.short > 0 && (
+                <> Además, el saldo total quedará en negativo por <strong>{money(cajaWarn.impact.short)}</strong>.</>
+              )}
+            </p>
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+              <button className="btn ghost sm" onClick={() => setCajaWarn(null)}>Cancelar</button>
+              <button className="btn sm" onClick={() => commitExpense(cajaWarn.amount, cajaWarn.impact)}>
+                Confirmar gasto
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

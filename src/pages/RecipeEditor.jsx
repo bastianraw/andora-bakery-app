@@ -1,0 +1,1002 @@
+import { useRef, useState } from 'react';
+import {
+  ChevronLeft,
+  ChevronDown,
+  ChevronUp,
+  ChefHat,
+  Check,
+  Copy,
+  Trash2,
+  X,
+  Camera,
+} from 'lucide-react';
+import { useApp } from '../context/AppContext';
+import {
+  UNIT_INFO,
+  calcRecipe,
+  compressImage,
+  money,
+  uid,
+} from '../lib/helpers';
+
+const DEFAULT_CATS = ['Galletas', 'Tortas y pies', 'Postres'];
+
+export default function RecipeEditor({
+  initialRecipe,
+  isNew,
+  onClose,
+  onSaved,
+  onDeleted,
+  onPrepare,
+}) {
+  const { state, updateState, showToast } = useApp();
+  const prefs = state.prefs || { defaultSvc: 40, defaultGan: 60 };
+  const photoRef = useRef(null);
+
+  const [draft, setDraft] = useState(() => {
+    if (initialRecipe) {
+      const copy = JSON.parse(JSON.stringify(initialRecipe));
+      const cleanLines = (arr) =>
+        (arr || []).map((l) => ({
+          ...l,
+          q: l.q === 0 || l.q === undefined ? '' : String(l.q),
+        }));
+      return {
+        ...copy,
+        merma: copy.merma ?? 0,
+        lines: cleanLines(copy.lines),
+        empLines: cleanLines(copy.empLines),
+        sliceEmpLines: cleanLines(copy.sliceEmpLines),
+      };
+    }
+    return {
+      id: 'r' + uid(),
+      name: '',
+      cat: 'Postres',
+      time: '',
+      photo: '',
+      mode: 'unit',
+      units: 10,
+      slices: 8,
+      merma: 5,
+      svc: prefs.defaultSvc ?? 40,
+      gan: prefs.defaultGan ?? 60,
+      sliceGan: prefs.defaultGan ?? 60,
+      steps: '',
+      lines: [],
+      empLines: [],
+      sliceEmpLines: [],
+    };
+  });
+
+  // Guarda texto editable del precio por kg/L/un para evitar el bug del 0 pegado
+  const [priceInputs, setPriceInputs] = useState({});
+  const [ingOpen, setIngOpen] = useState(true);
+  const [empOpen, setEmpOpen] = useState(false);
+
+  const [quickItem, setQuickItem] = useState(null);
+  const [newItemForm, setNewItemForm] = useState({
+    name: '',
+    unit: 'g',
+    pricePerUnit: '',
+    stock: '',
+  });
+
+  // Convertir priceInputs a precio unitario numérico para calcRecipe
+  const priceOverrides = {};
+  Object.entries(priceInputs).forEach(([id, strVal]) => {
+    const item = state.ings.find((x) => x.id === id);
+    if (!item) return;
+    const u = UNIT_INFO[item.unit] || UNIT_INFO.un;
+    priceOverrides[id] = Math.max(0, +strVal || 0) / u.priceFactor;
+  });
+
+  const c = calcRecipe(draft, state.ings, priceOverrides);
+  const isMold = draft.mode === 'mold';
+
+  const getUnitPrice = (item) =>
+    priceOverrides[item.id] !== undefined
+      ? priceOverrides[item.id]
+      : item.price || 0;
+
+  const getDisplayPrice = (item) => {
+    if (priceInputs[item.id] !== undefined) return priceInputs[item.id];
+    const u = UNIT_INFO[item.unit] || UNIT_INFO.un;
+    const val = +((item.price || 0) * u.priceFactor).toFixed(4);
+    return val === 0 ? '' : String(val);
+  };
+
+  const handlePhotoUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const dataUrl = await compressImage(file, 640, 0.72);
+      setDraft((prev) => ({ ...prev, photo: dataUrl }));
+      showToast('Foto agregada');
+    } catch {
+      showToast('No se pudo cargar la foto');
+    }
+    e.target.value = '';
+  };
+
+  const handleDesiredPrice = (val, kind) => {
+    const pDes = +val;
+    if (!(pDes >= 0)) return;
+    if (kind === 'slice') {
+      if (c.sliceBase > 0) {
+        const pct = ((pDes - c.sliceBase) / c.sliceBase) * 100;
+        setDraft((prev) => ({ ...prev, sliceGan: +pct.toFixed(2) }));
+      }
+    } else {
+      if (c.costUnit > 0) {
+        const pct = ((pDes - c.costUnit) / c.costUnit) * 100;
+        setDraft((prev) => ({ ...prev, gan: +pct.toFixed(2) }));
+      }
+    }
+  };
+
+  const handleSelectItem = (field, val, kind) => {
+    if (!val) return;
+    if (val === '__new__') {
+      setNewItemForm({
+        name: '',
+        unit: kind === 'pack' ? 'un' : 'g',
+        pricePerUnit: '',
+        stock: '',
+      });
+      setQuickItem({ target: field, kind });
+      return;
+    }
+    setDraft((prev) => ({
+      ...prev,
+      [field]: [
+        ...(prev[field] || []),
+        { i: val, q: kind === 'pack' ? '1' : '' },
+      ],
+    }));
+  };
+
+  const createQuickItem = (e) => {
+    e.preventDefault();
+    const name = newItemForm.name.trim();
+    if (!name) return showToast('Escribe el nombre del ítem');
+
+    const u = UNIT_INFO[newItemForm.unit] || UNIT_INFO.un;
+    const price = Math.max(0, +newItemForm.pricePerUnit || 0) / u.priceFactor;
+    const stock = Math.max(0, +newItemForm.stock || 0);
+    const created = {
+      id: 'i' + uid(),
+      name,
+      kind: quickItem.kind,
+      unit: newItemForm.unit,
+      price,
+      stock,
+      min: 0,
+    };
+
+    updateState((prev) => ({ ...prev, ings: [...prev.ings, created] }));
+    setDraft((prev) => ({
+      ...prev,
+      [quickItem.target]: [
+        ...(prev[quickItem.target] || []),
+        { i: created.id, q: quickItem.kind === 'pack' ? '1' : '' },
+      ],
+    }));
+    setQuickItem(null);
+    showToast(`${name} agregado al inventario y a la receta`);
+  };
+
+  // Permite vaciar el campo libremente sin forzar un 0 pegado
+  const updateLineQty = (field, idx, val) => {
+    setDraft((prev) => ({
+      ...prev,
+      [field]: prev[field].map((l, k) => (k === idx ? { ...l, q: val } : l)),
+    }));
+  };
+
+  const removeLine = (field, idx) => {
+    setDraft((prev) => ({
+      ...prev,
+      [field]: prev[field].filter((_, k) => k !== idx),
+    }));
+  };
+
+  const handleSave = () => {
+    const name = (draft.name || '').trim();
+    if (!name) return showToast('Escribe el nombre de la receta');
+
+    const toNumLines = (arr) =>
+      (arr || [])
+        .filter((l) => l.i)
+        .map((l) => ({ i: l.i, q: Math.max(0, +l.q || 0) }));
+
+    const clean = {
+      ...draft,
+      name,
+      units: Math.max(0.1, +draft.units || 1),
+      slices: Math.max(1, Math.round(+draft.slices || 8)),
+      merma: Math.max(0, +draft.merma || 0),
+      svc: Math.max(0, +draft.svc || 0),
+      gan: Math.max(0, +draft.gan || 0),
+      lines: toNumLines(draft.lines),
+      empLines: toNumLines(draft.empLines),
+      sliceEmpLines: toNumLines(draft.sliceEmpLines),
+    };
+
+    updateState((prev) => {
+      const nextIngs = prev.ings.map((i) =>
+        priceOverrides[i.id] !== undefined
+          ? { ...i, price: priceOverrides[i.id] }
+          : i
+      );
+      const exists = prev.recipes.some((r) => r.id === clean.id);
+      const nextRecipes = exists
+        ? prev.recipes.map((r) => (r.id === clean.id ? clean : r))
+        : [...prev.recipes, clean];
+      return { ...prev, ings: nextIngs, recipes: nextRecipes };
+    });
+
+    showToast(isNew ? 'Receta creada' : 'Cambios guardados');
+    onSaved?.(clean.id);
+  };
+
+  const handleDuplicate = () => {
+    const copy = {
+      ...JSON.parse(JSON.stringify(draft)),
+      id: 'r' + uid(),
+      name: `${draft.name || 'Receta'} (copia)`,
+      merma: Math.max(0, +draft.merma || 0),
+      lines: (draft.lines || []).map((l) => ({
+        i: l.i,
+        q: Math.max(0, +l.q || 0),
+      })),
+      empLines: (draft.empLines || []).map((l) => ({
+        i: l.i,
+        q: Math.max(0, +l.q || 0),
+      })),
+      sliceEmpLines: (draft.sliceEmpLines || []).map((l) => ({
+        i: l.i,
+        q: Math.max(0, +l.q || 0),
+      })),
+    };
+    updateState((prev) => ({ ...prev, recipes: [...prev.recipes, copy] }));
+    showToast('Receta duplicada');
+    onSaved?.(copy.id);
+  };
+
+  const handleDelete = () => {
+    if (
+      !confirm(
+        `¿Eliminar "${
+          draft.name || 'esta receta'
+        }"? Esta acción no se puede deshacer.`
+      )
+    )
+      return;
+    updateState((prev) => ({
+      ...prev,
+      recipes: prev.recipes.filter((r) => r.id !== draft.id),
+    }));
+    showToast('Receta eliminada');
+    onDeleted?.();
+  };
+
+  const usedIngIds = new Set((draft.lines || []).map((l) => l.i));
+  const usedEmpIds = new Set((draft.empLines || []).map((l) => l.i));
+  const usedSliceIds = new Set((draft.sliceEmpLines || []).map((l) => l.i));
+
+  const availIngs = state.ings
+    .filter((i) => i.kind !== 'pack' && !usedIngIds.has(i.id))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const availPacks = state.ings
+    .filter((i) => i.kind === 'pack' && !usedEmpIds.has(i.id))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const availSlicePacks = state.ings
+    .filter((i) => i.kind === 'pack' && !usedSliceIds.has(i.id))
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+  const renderLines = (field, list) =>
+    list.length === 0 ? (
+      <p className="page-sub" style={{ margin: '6px 0' }}>
+        Sin ítems agregados aún.
+      </p>
+    ) : (
+      list.map((l, idx) => {
+        const item = state.ings.find((x) => x.id === l.i);
+        if (!item) return null;
+        const u = UNIT_INFO[item.unit] || UNIT_INFO.un;
+        const unitPrice = getUnitPrice(item);
+        const subtotal = unitPrice * (+l.q || 0);
+
+        return (
+          <div key={`${item.id}-${idx}`} className="editor-line">
+            <div
+              className="el-nm"
+              style={{ fontWeight: 600, color: 'var(--ink)', fontSize: 13.5 }}
+            >
+              {item.name}
+            </div>
+            <div className="input-unit el-qty">
+              <input
+                type="number"
+                step="any"
+                min="0"
+                placeholder="0"
+                value={l.q}
+                onChange={(e) => updateLineQty(field, idx, e.target.value)}
+                aria-label="Cantidad"
+              />
+              <span className="u-suf">{item.unit}</span>
+            </div>
+            <div className="input-unit has-prefix el-prc">
+              <span className="u-pre">S/</span>
+              <input
+                type="number"
+                step="any"
+                min="0"
+                placeholder="0"
+                value={getDisplayPrice(item)}
+                onChange={(e) =>
+                  setPriceInputs((prev) => ({
+                    ...prev,
+                    [item.id]: e.target.value,
+                  }))
+                }
+                aria-label={`Precio por ${u.priceUnit}`}
+              />
+              <span className="u-suf">/{u.priceUnit}</span>
+            </div>
+            <div
+              className="el-act"
+              style={{ display: 'flex', alignItems: 'center', gap: 5 }}
+            >
+              <span
+                className="el-sub"
+                style={{
+                  fontWeight: 600,
+                  fontSize: 13,
+                  color: 'var(--ink)',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {money(subtotal)}
+              </span>
+              <button
+                type="button"
+                className="icon-btn"
+                style={{ width: 28, height: 28 }}
+                onClick={() => removeLine(field, idx)}
+                aria-label="Quitar"
+              >
+                <X size={13} />
+              </button>
+            </div>
+          </div>
+        );
+      })
+    );
+
+  const qUnitInfo = UNIT_INFO[newItemForm.unit] || UNIT_INFO.un;
+
+  return (
+    <div>
+      {/* Barra superior única */}
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: 8,
+          marginBottom: 10,
+        }}
+      >
+        <button type="button" className="btn ghost sm" onClick={onClose}>
+          <ChevronLeft size={16} /> Volver
+        </button>
+        <div style={{ display: 'flex', gap: 6 }}>
+          {!isNew && (
+            <button
+              type="button"
+              className="btn ghost sm"
+              onClick={() => onPrepare?.(draft.id)}
+            >
+              <ChefHat size={15} /> Preparar
+            </button>
+          )}
+          <button type="button" className="btn sm" onClick={handleSave}>
+            <Check size={15} /> Guardar
+          </button>
+        </div>
+      </div>
+
+      {/* Tarjeta principal COMPACTA con foto */}
+      <div className="card compact-card">
+        <div
+          style={{
+            display: 'flex',
+            gap: 10,
+            alignItems: 'flex-end',
+            marginBottom: 8,
+          }}
+        >
+          <button
+            type="button"
+            className="photo-pick"
+            onClick={() => photoRef.current?.click()}
+            title="Subir foto de la receta"
+          >
+            {draft.photo ? (
+              <img src={draft.photo} alt="" />
+            ) : (
+              <Camera size={20} />
+            )}
+          </button>
+          <input
+            ref={photoRef}
+            type="file"
+            accept="image/*"
+            style={{ display: 'none' }}
+            onChange={handlePhotoUpload}
+          />
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <label className="field-label" style={{ marginBottom: 0 }}>
+              Nombre de la receta
+              <input
+                value={draft.name}
+                onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+                placeholder="Ej. Cookies Red Velvet"
+                style={{ fontWeight: 600 }}
+              />
+            </label>
+          </div>
+          {draft.photo && (
+            <button
+              type="button"
+              className="icon-btn"
+              style={{ width: 32, height: 32 }}
+              onClick={() => setDraft({ ...draft, photo: '' })}
+              title="Quitar foto"
+            >
+              <X size={14} />
+            </button>
+          )}
+        </div>
+
+        <div className="grid-2">
+          <label className="field-label">
+            Categoría
+            <input
+              list="cat-suggestions"
+              value={draft.cat || ''}
+              onChange={(e) => setDraft({ ...draft, cat: e.target.value })}
+              placeholder="Postres"
+            />
+            <datalist id="cat-suggestions">
+              {DEFAULT_CATS.map((cat) => (
+                <option key={cat} value={cat} />
+              ))}
+            </datalist>
+          </label>
+          <label className="field-label">
+            Tiempo
+            <input
+              value={draft.time || ''}
+              onChange={(e) => setDraft({ ...draft, time: e.target.value })}
+              placeholder="Ej. 45 min"
+            />
+          </label>
+        </div>
+
+        <div className="seg-pill">
+          <button
+            type="button"
+            className={!isMold ? 'on' : ''}
+            onClick={() => setDraft({ ...draft, mode: 'unit' })}
+          >
+            Unidad
+          </button>
+          <button
+            type="button"
+            className={isMold ? 'on' : ''}
+            onClick={() =>
+              setDraft({ ...draft, mode: 'mold', slices: draft.slices || 8 })
+            }
+          >
+            Porcionado
+          </button>
+        </div>
+
+        {!isMold ? (
+          <>
+            <div className="grid-2">
+              <label className="field-label">
+                Unidades
+                <input
+                  type="number"
+                  step="any"
+                  min="0.1"
+                  value={draft.units}
+                  onChange={(e) =>
+                    setDraft({ ...draft, units: e.target.value })
+                  }
+                />
+              </label>
+              <label className="field-label">
+                Merma ing. %
+                <input
+                  type="number"
+                  step="any"
+                  min="0"
+                  value={draft.merma}
+                  onChange={(e) =>
+                    setDraft({ ...draft, merma: e.target.value })
+                  }
+                />
+              </label>
+              <label className="field-label">
+                Servicios %
+                <input
+                  type="number"
+                  step="any"
+                  min="0"
+                  value={draft.svc}
+                  onChange={(e) => setDraft({ ...draft, svc: e.target.value })}
+                />
+              </label>
+              <label className="field-label">
+                Ganancia %
+                <input
+                  type="number"
+                  step="any"
+                  min="0"
+                  value={draft.gan}
+                  onChange={(e) => setDraft({ ...draft, gan: e.target.value })}
+                />
+              </label>
+            </div>
+            <label className="field-label" style={{ marginBottom: 0 }}>
+              Precio unidad (S/) — edita para ajustar ganancia
+              <input
+                type="number"
+                step="any"
+                min="0"
+                key={`pu-${c.priceUnit.toFixed(2)}`}
+                defaultValue={+c.priceUnit.toFixed(2)}
+                onBlur={(e) => handleDesiredPrice(e.target.value, 'main')}
+              />
+            </label>
+          </>
+        ) : (
+          <>
+            <div className="grid-2">
+              <label className="field-label">
+                Moldes
+                <input
+                  type="number"
+                  step="any"
+                  min="0.1"
+                  value={draft.units}
+                  onChange={(e) =>
+                    setDraft({ ...draft, units: e.target.value })
+                  }
+                />
+              </label>
+              <label className="field-label">
+                Tajadas
+                <input
+                  type="number"
+                  step="1"
+                  min="1"
+                  value={draft.slices || 8}
+                  onChange={(e) =>
+                    setDraft({ ...draft, slices: e.target.value })
+                  }
+                />
+              </label>
+              <label className="field-label">
+                Merma ing. %
+                <input
+                  type="number"
+                  step="any"
+                  min="0"
+                  value={draft.merma}
+                  onChange={(e) =>
+                    setDraft({ ...draft, merma: e.target.value })
+                  }
+                />
+              </label>
+              <label className="field-label">
+                Servicios %
+                <input
+                  type="number"
+                  step="any"
+                  min="0"
+                  value={draft.svc}
+                  onChange={(e) => setDraft({ ...draft, svc: e.target.value })}
+                />
+              </label>
+              <label className="field-label">
+                Ganancia molde %
+                <input
+                  type="number"
+                  step="any"
+                  min="0"
+                  value={draft.gan}
+                  onChange={(e) => setDraft({ ...draft, gan: e.target.value })}
+                />
+              </label>
+              <label className="field-label">
+                Precio molde (S/)
+                <input
+                  type="number"
+                  step="any"
+                  min="0"
+                  key={`pm-${c.priceUnit.toFixed(2)}`}
+                  defaultValue={+c.priceUnit.toFixed(2)}
+                  onBlur={(e) => handleDesiredPrice(e.target.value, 'main')}
+                />
+              </label>
+              <label className="field-label" style={{ marginBottom: 0 }}>
+                Ganancia tajada %
+                <input
+                  type="number"
+                  step="any"
+                  min="0"
+                  value={draft.sliceGan ?? draft.gan}
+                  onChange={(e) =>
+                    setDraft({ ...draft, sliceGan: e.target.value })
+                  }
+                />
+              </label>
+              <label className="field-label" style={{ marginBottom: 0 }}>
+                Precio tajada (S/)
+                <input
+                  type="number"
+                  step="any"
+                  min="0"
+                  key={`ps-${c.slicePrice.toFixed(2)}`}
+                  defaultValue={+c.slicePrice.toFixed(2)}
+                  onBlur={(e) => handleDesiredPrice(e.target.value, 'slice')}
+                />
+              </label>
+            </div>
+          </>
+        )}
+      </div>
+
+      {/* Ingredientes */}
+      <div className="card compact-card">
+        <button
+          type="button"
+          className="acc-head"
+          onClick={() => setIngOpen(!ingOpen)}
+        >
+          <strong>Ingredientes ({draft.lines.length})</strong>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span style={{ color: 'var(--mut)', fontWeight: 600 }}>
+              {money(c.ingCost)}
+            </span>
+            {ingOpen ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
+          </div>
+        </button>
+
+        {ingOpen && (
+          <div style={{ marginTop: 8 }}>
+            {renderLines('lines', draft.lines)}
+            <select
+              value=""
+              style={{ marginTop: 8 }}
+              onChange={(e) => handleSelectItem('lines', e.target.value, 'ing')}
+            >
+              <option value="">+ Agregar ingrediente...</option>
+              <option value="__new__">✦ Crear ingrediente nuevo...</option>
+              {availIngs.map((i) => (
+                <option key={i.id} value={i.id}>
+                  {i.name} ({i.unit})
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+      </div>
+
+      {/* Empaquetado */}
+      <div className="card compact-card">
+        <button
+          type="button"
+          className="acc-head"
+          onClick={() => setEmpOpen(!empOpen)}
+        >
+          <strong>Empaquetado del lote ({draft.empLines.length})</strong>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span style={{ color: 'var(--mut)', fontWeight: 600 }}>
+              {money(c.empCost)}
+            </span>
+            {empOpen ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
+          </div>
+        </button>
+
+        {empOpen && (
+          <div style={{ marginTop: 8 }}>
+            <p className="page-sub" style={{ margin: '0 0 6px', fontSize: 12 }}>
+              Cantidad total para todo el lote (se descuenta tal cual al
+              producir).
+            </p>
+            {renderLines('empLines', draft.empLines)}
+            <select
+              value=""
+              style={{ marginTop: 8 }}
+              onChange={(e) =>
+                handleSelectItem('empLines', e.target.value, 'pack')
+              }
+            >
+              <option value="">+ Agregar empaque del inventario...</option>
+              <option value="__new__">✦ Crear empaque nuevo...</option>
+              {availPacks.map((i) => (
+                <option key={i.id} value={i.id}>
+                  {i.name} ({i.unit})
+                </option>
+              ))}
+            </select>
+
+            {isMold && (
+              <div
+                style={{
+                  marginTop: 12,
+                  paddingTop: 10,
+                  borderTop: '1px solid var(--line)',
+                }}
+              >
+                <strong style={{ fontSize: 13 }}>
+                  Empaquetado por tajada (opcional)
+                </strong>
+                {renderLines('sliceEmpLines', draft.sliceEmpLines || [])}
+                <select
+                  value=""
+                  style={{ marginTop: 8 }}
+                  onChange={(e) =>
+                    handleSelectItem('sliceEmpLines', e.target.value, 'pack')
+                  }
+                >
+                  <option value="">+ Agregar empaque por tajada...</option>
+                  <option value="__new__">✦ Crear empaque nuevo...</option>
+                  {availSlicePacks.map((i) => (
+                    <option key={i.id} value={i.id}>
+                      {i.name} ({i.unit})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Instrucciones */}
+      <div className="card compact-card">
+        <label className="field-label" style={{ marginBottom: 0 }}>
+          Instrucciones de preparación (opcional)
+          <textarea
+            rows={3}
+            value={draft.steps || ''}
+            onChange={(e) => setDraft({ ...draft, steps: e.target.value })}
+            placeholder="Pasos de preparación, temperatura de horno..."
+          />
+        </label>
+      </div>
+
+      {/* Resumen detallado en tiempo real */}
+      <div className="card compact-card">
+        <div className="sum-section">Costo de preparación</div>
+        <div className="sum-row">
+          <span>Total ingredientes</span>
+          <span>{money(c.ingCost)}</span>
+        </div>
+        {c.mermaPct > 0 && (
+          <div className="sum-row">
+            <span>Merma ingredientes ({c.mermaPct}%)</span>
+            <span>{money(c.mermaCost)}</span>
+          </div>
+        )}
+        <div className="sum-row">
+          <span>Empaquetado del lote</span>
+          <span>{money(c.empCost)}</span>
+        </div>
+        <div className="sum-row">
+          <span>Servicios ({draft.svc || 0}%)</span>
+          <span>{money(c.svcCost)}</span>
+        </div>
+        <div className="sum-row">
+          <strong>Costo total del lote</strong>
+          <strong>{money(c.totalBatch)}</strong>
+        </div>
+
+        <div className="sum-section">
+          {isMold ? `Molde completo (${c.units})` : 'Precio por unidad'}
+        </div>
+        <div className="sum-row sum-box">
+          <span>Costo por {isMold ? 'molde' : 'unidad'}</span>
+          <span>{money(c.costUnit)}</span>
+        </div>
+        <div className="sum-row">
+          <span>Ganancia ({draft.gan || 0}%)</span>
+          <span>{money(c.gainUnit)}</span>
+        </div>
+        <div className="sum-row sum-hl">
+          <span>Precio final / {isMold ? 'molde' : 'unidad'}</span>
+          <span>{money(c.priceUnit)}</span>
+        </div>
+
+        {isMold && (
+          <>
+            <div className="sum-section">
+              Por tajada ({c.totalSlices} tajadas)
+            </div>
+            <div className="sum-row sum-box">
+              <span>Costo por tajada</span>
+              <span>{money(c.sliceBase)}</span>
+            </div>
+            <div className="sum-row">
+              <span>Ganancia tajada ({c.sliceGanPct}%)</span>
+              <span>{money(c.sliceGain)}</span>
+            </div>
+            <div className="sum-row sum-hl">
+              <span>Precio final / tajada</span>
+              <span>{money(c.slicePrice)}</span>
+            </div>
+          </>
+        )}
+      </div>
+
+      {!isNew && (
+        <div
+          style={{ display: 'flex', gap: 10, marginTop: 10, marginBottom: 14 }}
+        >
+          <button
+            type="button"
+            className="btn ghost sm"
+            style={{ flex: 1 }}
+            onClick={handleDuplicate}
+          >
+            <Copy size={15} /> Duplicar
+          </button>
+          <button
+            type="button"
+            className="btn danger sm"
+            style={{ flex: 1 }}
+            onClick={handleDelete}
+          >
+            <Trash2 size={15} /> Eliminar
+          </button>
+        </div>
+      )}
+
+      {/* Barra flotante compacta */}
+      <div
+        className="sticky-bar"
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: 12,
+        }}
+      >
+        <div>
+          <div style={{ fontSize: 11, color: 'var(--mut)' }}>
+            {isMold ? 'Molde / Tajada' : 'Precio sugerido / un.'}
+          </div>
+          <strong style={{ fontSize: 16 }}>
+            {money(c.priceUnit)}
+            {isMold ? ` · ${money(c.slicePrice)}` : ''}
+          </strong>
+        </div>
+        <button type="button" className="btn sm" onClick={handleSave}>
+          <Check size={15} /> Guardar cambios
+        </button>
+      </div>
+
+      {/* Mini-modal para crear insumo/empaque nuevo */}
+      {quickItem && (
+        <div className="modal-backdrop" onClick={() => setQuickItem(null)}>
+          <div className="modal-box" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <h3>
+                {quickItem.kind === 'pack'
+                  ? 'Nuevo empaque'
+                  : 'Nuevo ingrediente'}
+              </h3>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setQuickItem(null)}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <form onSubmit={createQuickItem}>
+              <label className="field-label">
+                Nombre
+                <input
+                  value={newItemForm.name}
+                  onChange={(e) =>
+                    setNewItemForm({ ...newItemForm, name: e.target.value })
+                  }
+                  placeholder={
+                    quickItem.kind === 'pack'
+                      ? 'Ej. Bolsa celofán 5x6'
+                      : 'Ej. Pistachos'
+                  }
+                  required
+                />
+              </label>
+              <div className="grid-2">
+                <label className="field-label">
+                  Unidad
+                  <select
+                    value={newItemForm.unit}
+                    onChange={(e) =>
+                      setNewItemForm({ ...newItemForm, unit: e.target.value })
+                    }
+                  >
+                    <option value="g">Gramos (g)</option>
+                    <option value="ml">Mililitros (ml)</option>
+                    <option value="un">Unidades (un)</option>
+                    <option value="cm">Centímetros (cm)</option>
+                  </select>
+                </label>
+                <label className="field-label">
+                  Precio por {qUnitInfo.priceUnit} (S/)
+                  <input
+                    type="number"
+                    step="any"
+                    min="0"
+                    placeholder="0.00"
+                    value={newItemForm.pricePerUnit}
+                    onChange={(e) =>
+                      setNewItemForm({
+                        ...newItemForm,
+                        pricePerUnit: e.target.value,
+                      })
+                    }
+                  />
+                </label>
+              </div>
+              <label className="field-label">
+                Stock inicial ({qUnitInfo.label})
+                <input
+                  type="number"
+                  step="any"
+                  min="0"
+                  placeholder="0"
+                  value={newItemForm.stock}
+                  onChange={(e) =>
+                    setNewItemForm({ ...newItemForm, stock: e.target.value })
+                  }
+                />
+              </label>
+              <div
+                style={{
+                  display: 'flex',
+                  gap: 8,
+                  justifyContent: 'flex-end',
+                  marginTop: 14,
+                }}
+              >
+                <button
+                  type="button"
+                  className="btn ghost sm"
+                  onClick={() => setQuickItem(null)}
+                >
+                  Cancelar
+                </button>
+                <button type="submit" className="btn sm">
+                  <Check size={15} /> Crear y agregar
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
