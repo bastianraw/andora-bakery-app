@@ -8,6 +8,8 @@ import {
   AlertTriangle,
   CheckCircle2,
   Clock,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import MonthPicker from '../components/MonthPicker';
@@ -45,6 +47,7 @@ export default function Production({ onGoShopping }) {
   const [rid, setRid] = useState(state.recipes[0]?.id || '');
   const [batches, setBatches] = useState(1);
   const [expDate, setExpDate] = useState(addDays(today(), 5));
+  const [showReqs, setShowReqs] = useState(false);
 
   const recipe = state.recipes.find((r) => r.id === rid) || state.recipes[0];
 
@@ -220,25 +223,45 @@ export default function Production({ onGoShopping }) {
 
           {reqs.length > 0 && (
             <div style={{ borderTop: '1px solid var(--line)', paddingTop: 8, marginBottom: 10 }}>
-              <div style={{ fontSize: 11.5, fontWeight: 500, color: 'var(--mut)', marginBottom: 4 }}>
-                Insumos necesarios
-              </div>
-              {reqs.map((r) => (
-                <div key={r.ing.id} className="ing-line" style={{ padding: '5px 0', fontSize: 13 }}>
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                    {r.missing > 0 ? (
-                      <AlertTriangle size={13} color="var(--bad)" />
-                    ) : (
-                      <CheckCircle2 size={13} color="var(--ok)" />
-                    )}
-                    {r.ing.name}
+              <button
+                type="button"
+                className="acc-head"
+                onClick={() => setShowReqs((v) => !v)}
+                style={{ padding: '4px 0' }}
+              >
+                <span style={{ fontSize: 12.5, fontWeight: 500, color: 'var(--ink)' }}>
+                  Insumos necesarios ({reqs.length})
+                </span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <span className={`tag ${missingReqs.length > 0 ? 'bad' : 'ok'}`}>
+                    {missingReqs.length > 0
+                      ? `Faltan ${missingReqs.length}`
+                      : 'Todo listo'}
                   </span>
-                  <span style={{ color: r.missing > 0 ? 'var(--bad)' : 'var(--ink)' }}>
-                    {formatQty(r.need, r.ing.unit)}
-                    {r.missing > 0 ? ` (falta ${formatQty(r.missing, r.ing.unit)})` : ''}
-                  </span>
+                  {showReqs ? <ChevronUp size={16} color="var(--mut)" /> : <ChevronDown size={16} color="var(--mut)" />}
                 </div>
-              ))}
+              </button>
+
+              {showReqs && (
+                <div style={{ marginTop: 6 }}>
+                  {reqs.map((r) => (
+                    <div key={r.ing.id} className="ing-line" style={{ padding: '5px 0', fontSize: 13 }}>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                        {r.missing > 0 ? (
+                          <AlertTriangle size={13} color="var(--bad)" />
+                        ) : (
+                          <CheckCircle2 size={13} color="var(--ok)" />
+                        )}
+                        {r.ing.name}
+                      </span>
+                      <span style={{ color: r.missing > 0 ? 'var(--bad)' : 'var(--ink)' }}>
+                        {formatQty(r.need, r.ing.unit)}
+                        {r.missing > 0 ? ` (falta ${formatQty(r.missing, r.ing.unit)})` : ''}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 
