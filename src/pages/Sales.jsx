@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Plus, X, Trash2, Check, Wallet } from 'lucide-react';
+import { Plus, X, Trash2, Check, Wallet, ChevronRight, AlertTriangle } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import MonthPicker from '../components/MonthPicker';
 import { PAY_METHODS, calcRecipe, formatDateTime, money, today, uid } from '../lib/helpers';
@@ -12,7 +12,11 @@ export default function Sales({ autoOpen, onAutoOpened }) {
   const [month, setMonth] = useState(curMonth);
   const [open, setOpen] = useState(false);
 
-  // Modal para cobrar saldo restante de una venta parcial
+  // Pop-up de detalle y confirmación de borrado
+  const [detailSale, setDetailSale] = useState(null);
+  const [confirmDelete, setConfirmDelete] = useState(null);
+
+  // Modal para cobrar saldo restante de una venta parcial / por cobrar
   const [balanceModal, setBalanceModal] = useState(null); // { sale, remaining }
   const [balForm, setBalForm] = useState({ amount: '', payMethod: 'Yape', payRef: '', date: today() });
 
@@ -20,7 +24,8 @@ export default function Sales({ autoOpen, onAutoOpened }) {
     rid: '',
     qty: '1',
     amount: '', // Total de la venta
-    paidNow: '', // Monto pagado ahora (vacío = pago completo 100%)
+    paidNow: '', // Monto pagado ahora (vacío = pago completo 100%, '0' = Por cobrar)
+    customerName: '',
     concept: '',
     payMethod: 'Yape',
     payRef: '',
@@ -40,6 +45,7 @@ export default function Sales({ autoOpen, onAutoOpened }) {
       qty: '1',
       amount: '',
       paidNow: '',
+      customerName: '',
       concept: '',
       payMethod: 'Yape',
       payRef: '',
@@ -60,7 +66,7 @@ export default function Sales({ autoOpen, onAutoOpened }) {
       ...prev,
       rid,
       amount: c.priceUnit > 0 ? String(+(c.priceUnit * qty).toFixed(2)) : prev.amount,
-      paidNow: '',
+      paidNow: prev.paidNow === '0' ? '0' : '',
     }));
   };
 
@@ -73,7 +79,7 @@ export default function Sales({ autoOpen, onAutoOpened }) {
         ...prev,
         qty: val,
         amount: qty > 0 && c.priceUnit > 0 ? String(+(c.priceUnit * qty).toFixed(2)) : prev.amount,
-        paidNow: '',
+        paidNow: prev.paidNow === '0' ? '0' : '',
       }));
     } else {
       setForm((prev) => ({ ...prev, qty: val }));
@@ -81,6 +87,10 @@ export default function Sales({ autoOpen, onAutoOpened }) {
   };
 
   const applyPayPct = (pct) => {
+    if (pct === 0) {
+      setForm((prev) => ({ ...prev, paidNow: '0' }));
+      return;
+    }
     const total = Math.max(0, +form.amount || 0);
     if (!(total > 0)) return showToast('Primero escribe el monto total de la venta');
     setForm((prev) => ({ ...prev, paidNow: String(+((total * pct) / 100).toFixed(2)) }));
@@ -91,21 +101,35 @@ export default function Sales({ autoOpen, onAutoOpened }) {
     const total = +form.amount;
     if (!(total > 0)) return showToast('Escribe un monto total válido');
 
+    const rawPaid = String(form.paidNow).trim();
     const paidNow =
-      form.paidNow !== ''
-        ? Math.min(total, Math.max(0, +form.paidNow || 0))
+      rawPaid !== ''
+        ? Math.min(total, Math.max(0, +rawPaid || 0))
         : total;
 
-    if (!(paidNow > 0)) return showToast('El monto pagado debe ser mayor a 0');
-
     const remaining = Math.max(0, +(total - paidNow).toFixed(2));
-    const isPartial = remaining > 0.01;
+    const isUnpaid = paidNow <= 0.001;
+    const isPartial = !isUnpaid && remaining > 0.01;
     const paidPct = Math.round((paidNow / total) * 100);
 
     const recipe = state.recipes.find((r) => r.id === form.rid);
     const qty = Math.max(0.01, +form.qty || 1);
-    const baseConcept = form.concept.trim() || (recipe ? `Venta ${recipe.name} × ${qty}` : 'Venta');
-    const concept = isPartial ? `${baseConcept} (Adelanto ${paidPct}%)` : baseConcept;
+    const custName = form.customerName.trim();
+    const matchedCust = custName
+      ? (state.customers || []).find((c) => (c.name || '').trim().toLowerCase() === custName.toLowerCase())
+      : null;
+
+    const defaultDesc = recipe ? `Venta ${recipe.name} × ${qty}` : 'Venta';
+    const baseConcept =
+      form.concept.trim() ||
+      (custName ? `${custName} — ${defaultDesc}` : defaultDesc);
+
+    const concept = isUnpaid
+      ? `${baseConcept} (Por cobrar)`
+      : isPartial
+      ? `${baseConcept} (Adelanto ${paidPct}%)`
+      : baseConcept;
+
     const dateVal = form.date || today();
 
     const newSale = {
@@ -115,12 +139,14 @@ export default function Sales({ autoOpen, onAutoOpened }) {
       type: 'in',
       concept,
       baseConcept,
-      amount: paidNow,
-      saleTotal: total,
+      amount: +paidNow.toFixed(2),
+      saleTotal: +total.toFixed(2),
       remaining,
-      payMethod: form.payMethod,
-      payRef: form.payRef.trim(),
-      ...(recipe ? { items: [{ rid: recipe.id, q: qty }] } : {}),
+      payMethod: isUnpaid ? '' : form.payMethod,
+      payRef: isUnpaid ? '' : form.payRef.trim(),
+      ...(custName ? { customerName: custName } : {}),
+      ...(matchedCust ? { customerId: matchedCust.id } : {}),
+      ...(recipe ? { items: [{ rid: recipe.id, name: recipe.name, q: qty }] } : {}),
     };
 
     updateState((prev) => ({
@@ -136,7 +162,9 @@ export default function Sales({ autoOpen, onAutoOpened }) {
     setMonth(dateVal.slice(0, 7));
     setOpen(false);
     showToast(
-      isPartial
+      isUnpaid
+        ? `Venta por cobrar de ${money(total)} registrada`
+        : isPartial
         ? `Adelanto de ${money(paidNow)} registrado (resta ${money(remaining)})`
         : 'Venta registrada'
     );
@@ -150,6 +178,7 @@ export default function Sales({ autoOpen, onAutoOpened }) {
       payRef: '',
       date: today(),
     });
+    setDetailSale(null);
     setBalanceModal({ sale, remaining: rem });
   };
 
@@ -169,11 +198,13 @@ export default function Sales({ autoOpen, onAutoOpened }) {
       date: dateVal,
       ts: Date.now(),
       type: 'in',
-      concept: `Saldo${nextRem > 0.01 ? ' parcial' : ' final'}: ${sale.baseConcept || sale.concept}`,
-      amount: payAmt,
+      concept: `Cobro${nextRem > 0.01 ? ' parcial' : ' final'}: ${sale.baseConcept || sale.concept}`,
+      amount: +payAmt.toFixed(2),
       payMethod: balForm.payMethod,
       payRef: balForm.payRef.trim(),
       parentSaleId: sale.id,
+      ...(sale.customerName ? { customerName: sale.customerName } : {}),
+      ...(sale.customerId ? { customerId: sale.customerId } : {}),
     };
 
     updateState((prev) => ({
@@ -187,10 +218,10 @@ export default function Sales({ autoOpen, onAutoOpened }) {
     }));
 
     setBalanceModal(null);
-    showToast(nextRem > 0.01 ? `Abono registrado · resta ${money(nextRem)}` : 'Saldo completado');
+    showToast(nextRem > 0.01 ? `Cobro registrado · resta ${money(nextRem)}` : 'Venta cobrada al 100%');
   };
 
-  const handleDelete = (sale) => {
+  const executeDelete = (sale) => {
     updateState((prev) => {
       let nextRecipes = prev.recipes;
       if (sale.items?.length) {
@@ -205,6 +236,8 @@ export default function Sales({ autoOpen, onAutoOpened }) {
         fin: (prev.fin || []).filter((f) => f.id !== sale.id),
       };
     });
+    setConfirmDelete(null);
+    setDetailSale(null);
     showToast('Venta eliminada');
   };
 
@@ -213,17 +246,25 @@ export default function Sales({ autoOpen, onAutoOpened }) {
     .sort((a, b) => (b.ts || 0) - (a.ts || 0));
 
   const monthTotal = monthSales.reduce((acc, s) => acc + (+s.amount || 0), 0);
+  const monthPending = monthSales.reduce((acc, s) => acc + Math.max(0, +s.remaining || 0), 0);
 
   const totalNum = Math.max(0, +form.amount || 0);
-  const paidNum = form.paidNow !== '' ? Math.min(totalNum, Math.max(0, +form.paidNow || 0)) : totalNum;
+  const rawPaidStr = String(form.paidNow).trim();
+  const isFormCredit = rawPaidStr !== '' && (+rawPaidStr || 0) <= 0.001;
+  const paidNum = rawPaidStr !== '' ? Math.min(totalNum, Math.max(0, +rawPaidStr || 0)) : totalNum;
   const previewRem = Math.max(0, +(totalNum - paidNum).toFixed(2));
+
+  // Cobros hijos asociados al detalle seleccionado
+  const detailPayments = detailSale
+    ? (state.fin || []).filter((f) => f.parentSaleId === detailSale.id)
+    : [];
 
   return (
     <div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
         <div>
           <h1 className="page-title" style={{ margin: 0 }}>Ventas</h1>
-          <p className="page-sub" style={{ margin: '2px 0 0' }}>Ingresos por método de pago y referencia.</p>
+          <p className="page-sub" style={{ margin: '2px 0 0' }}>Ingresos, abonos y ventas por cobrar.</p>
         </div>
         <button className="btn sm" onClick={openNew}>
           <Plus size={16} /> Venta
@@ -233,12 +274,15 @@ export default function Sales({ autoOpen, onAutoOpened }) {
       {/* Tarjeta resumen con MonthPicker integrado */}
       <div className="card">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 6 }}>
-          <span style={{ fontSize: 12.5, color: 'var(--mut)', fontWeight: 600 }}>Ingresos del mes</span>
+          <span style={{ fontSize: 12.5, color: 'var(--mut)', fontWeight: 600 }}>Ingresos cobrados del mes</span>
           <MonthPicker value={month} onChange={setMonth} maxMonth={curMonth} />
         </div>
         <div style={{ fontSize: 30, fontWeight: 700, color: 'var(--ink)' }}>{money(monthTotal)}</div>
         <div style={{ fontSize: 12.5, color: 'var(--mut)', marginTop: 2 }}>
-          {monthSales.length} {monthSales.length === 1 ? 'venta' : 'ventas'}
+          {monthSales.length} {monthSales.length === 1 ? 'registro' : 'registros'}
+          {monthPending > 0.01 && (
+            <> · <strong style={{ color: 'var(--bad)' }}>Por cobrar: {money(monthPending)}</strong></>
+          )}
         </div>
       </div>
 
@@ -248,42 +292,61 @@ export default function Sales({ autoOpen, onAutoOpened }) {
         ) : (
           monthSales.map((s) => {
             const hasRem = (+s.remaining || 0) > 0.01;
+            const isCreditZero = (+s.amount || 0) <= 0.001 && hasRem;
             return (
-              <div key={s.id} className="list-row" style={{ cursor: 'default' }}>
+              <div
+                key={s.id}
+                className="list-row"
+                role="button"
+                tabIndex={0}
+                onClick={() => setDetailSale(s)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') setDetailSale(s);
+                }}
+              >
                 <div className="row-main">
                   <div className="row-title">{s.concept}</div>
                   <div className="row-sub">
                     {formatDateTime(s.date, s.ts)}
-                    {s.saleTotal > s.amount ? ` · Total venta: ${money(s.saleTotal)}` : ''}
+                    {s.customerName ? ` · ${s.customerName}` : ''}
+                    {s.saleTotal > s.amount ? ` · Total: ${money(s.saleTotal)}` : ''}
                   </div>
                   <div className="tag-row">
                     {s.payMethod && <span className="tag ok">{s.payMethod}</span>}
                     {s.payRef && <span className="tag">Op: {s.payRef}</span>}
-                    {hasRem && <span className="tag warn">Resta {money(s.remaining)}</span>}
+                    {isCreditZero ? (
+                      <span className="tag bad">Por cobrar {money(s.remaining)}</span>
+                    ) : hasRem ? (
+                      <span className="tag warn">Resta {money(s.remaining)}</span>
+                    ) : null}
                   </div>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, flex: 'none' }}>
                   <div style={{ textAlign: 'right' }}>
-                    <strong style={{ color: 'var(--ok)', fontSize: 15, display: 'block' }}>+{money(s.amount)}</strong>
+                    {isCreditZero ? (
+                      <strong style={{ color: 'var(--bad)', fontSize: 14.5, display: 'block' }}>
+                        {money(s.saleTotal || s.remaining)}
+                      </strong>
+                    ) : (
+                      <strong style={{ color: 'var(--ok)', fontSize: 15, display: 'block' }}>
+                        +{money(s.amount)}
+                      </strong>
+                    )}
                     {hasRem && (
                       <button
                         type="button"
                         className="btn lime sm"
                         style={{ minHeight: 26, padding: '0 8px', fontSize: 11, marginTop: 3 }}
-                        onClick={() => openBalanceModal(s)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openBalanceModal(s);
+                        }}
                       >
                         <Wallet size={11} /> Cobrar
                       </button>
                     )}
                   </div>
-                  <button
-                    className="icon-btn"
-                    style={{ width: 32, height: 32 }}
-                    onClick={() => handleDelete(s)}
-                    aria-label="Eliminar venta"
-                  >
-                    <Trash2 size={15} />
-                  </button>
+                  <ChevronRight size={16} color="var(--mut)" />
                 </div>
               </div>
             );
@@ -291,7 +354,135 @@ export default function Sales({ autoOpen, onAutoOpened }) {
         )}
       </div>
 
-      {/* Modal Registrar Venta con Porcentaje / Pago Parcial */}
+      {/* Pop-up Detalle de Venta */}
+      {detailSale && (
+        <div className="modal-backdrop" onClick={() => setDetailSale(null)}>
+          <div className="modal-box" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <h3>Detalle de venta</h3>
+              <button className="icon-btn" onClick={() => setDetailSale(null)}><X size={18} /></button>
+            </div>
+
+            <div style={{ marginBottom: 12 }}>
+              <div style={{ fontSize: 16, fontWeight: 600, color: 'var(--ink)' }}>
+                {detailSale.baseConcept || detailSale.concept}
+              </div>
+              <div style={{ fontSize: 12.5, color: 'var(--mut)', marginTop: 2 }}>
+                {formatDateTime(detailSale.date, detailSale.ts)}
+              </div>
+            </div>
+
+            <div className="sum-row">
+              <span style={{ color: 'var(--mut)' }}>Total de la venta</span>
+              <strong>{money(detailSale.saleTotal || detailSale.amount)}</strong>
+            </div>
+            <div className="sum-row">
+              <span style={{ color: 'var(--mut)' }}>Cobrado en este registro</span>
+              <strong style={{ color: 'var(--ok)' }}>+{money(detailSale.amount)}</strong>
+            </div>
+            {(+detailSale.remaining || 0) > 0.01 && (
+              <div className="sum-row">
+                <span style={{ color: 'var(--mut)' }}>Saldo pendiente por cobrar</span>
+                <strong style={{ color: 'var(--bad)' }}>{money(detailSale.remaining)}</strong>
+              </div>
+            )}
+            {detailSale.customerName && (
+              <div className="sum-row">
+                <span style={{ color: 'var(--mut)' }}>Cliente</span>
+                <strong>{detailSale.customerName}</strong>
+              </div>
+            )}
+            <div className="sum-row">
+              <span style={{ color: 'var(--mut)' }}>Método de pago</span>
+              <strong>{detailSale.payMethod || 'Pendiente de cobro'}</strong>
+            </div>
+            {detailSale.payRef && (
+              <div className="sum-row">
+                <span style={{ color: 'var(--mut)' }}>Nro. de operación</span>
+                <strong>{detailSale.payRef}</strong>
+              </div>
+            )}
+            {detailSale.items?.length > 0 && (
+              <div className="sum-row">
+                <span style={{ color: 'var(--mut)' }}>Producto descontado</span>
+                <strong>
+                  {detailSale.items
+                    .map((it) => {
+                      const rec = state.recipes.find((r) => r.id === it.rid);
+                      return `${it.name || rec?.name || 'Producto'} × ${it.q}`;
+                    })
+                    .join(', ')}
+                </strong>
+              </div>
+            )}
+
+            {detailPayments.length > 0 && (
+              <div style={{ marginTop: 12 }}>
+                <div className="sum-section">Cobros posteriores registrados</div>
+                {detailPayments.map((p) => (
+                  <div key={p.id} className="sum-row" style={{ fontSize: 12.5 }}>
+                    <span>
+                      {formatDateTime(p.date, p.ts)} {p.payMethod ? `· ${p.payMethod}` : ''}
+                    </span>
+                    <strong style={{ color: 'var(--ok)' }}>+{money(p.amount)}</strong>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginTop: 16 }}>
+              <button
+                type="button"
+                className="btn danger sm"
+                onClick={() => setConfirmDelete(detailSale)}
+              >
+                <Trash2 size={14} /> Eliminar
+              </button>
+
+              <div style={{ display: 'flex', gap: 8 }}>
+                {(+detailSale.remaining || 0) > 0.01 && (
+                  <button
+                    type="button"
+                    className="btn lime sm"
+                    onClick={() => openBalanceModal(detailSale)}
+                  >
+                    <Wallet size={14} /> Cobrar saldo
+                  </button>
+                )}
+                <button type="button" className="btn ghost sm" onClick={() => setDetailSale(null)}>
+                  Cerrar
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Confirmación segura antes de borrar */}
+      {confirmDelete && (
+        <div className="modal-backdrop" onClick={() => setConfirmDelete(null)}>
+          <div className="modal-box" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <h3 style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--bad)' }}>
+                <AlertTriangle size={18} /> Eliminar venta
+              </h3>
+              <button className="icon-btn" onClick={() => setConfirmDelete(null)}><X size={18} /></button>
+            </div>
+            <p style={{ fontSize: 13.5, marginTop: 0, color: 'var(--ink-soft)' }}>
+              ¿Seguro que deseas eliminar <strong>{confirmDelete.concept}</strong>? Esta acción no se puede deshacer.
+              {confirmDelete.items?.length > 0 && ' El stock descontado del producto volverá a tu inventario.'}
+            </p>
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 14 }}>
+              <button type="button" className="btn ghost sm" onClick={() => setConfirmDelete(null)}>Cancelar</button>
+              <button type="button" className="btn danger sm" onClick={() => executeDelete(confirmDelete)}>
+                <Trash2 size={14} /> Sí, eliminar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Registrar Venta con Porcentaje / Por cobrar (S/ 0) */}
       {open && (
         <div className="modal-backdrop" onClick={() => setOpen(false)}>
           <div className="modal-box" onClick={(e) => e.stopPropagation()}>
@@ -353,76 +544,110 @@ export default function Sales({ autoOpen, onAutoOpened }) {
                 </label>
               )}
 
-              {/* Bloque de pago parcial / porcentaje puntual */}
+              {/* Bloque de pago parcial o Por cobrar (S/ 0) */}
               <div style={{ background: 'var(--field)', borderRadius: 12, padding: 11, marginBottom: 10 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                  <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink)' }}>
-                    Monto pagado ahora (opcional)
-                  </span>
-                  <div style={{ display: 'flex', gap: 4 }}>
-                    {PAY_PCTS.map((pct) => (
-                      <button
-                        key={pct}
-                        type="button"
-                        className="chip"
-                        style={{ padding: '2px 8px', fontSize: 11 }}
-                        onClick={() => applyPayPct(pct)}
-                      >
-                        {pct}%
-                      </button>
-                    ))}
-                  </div>
+                <div style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink)', marginBottom: 6 }}>
+                  Monto pagado ahora (opcional)
+                </div>
+
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, marginBottom: 8 }}>
+                  <button
+                    type="button"
+                    className={`chip ${isFormCredit ? 'on' : ''}`}
+                    style={{ padding: '4px 10px', fontSize: 11.5 }}
+                    onClick={() => applyPayPct(0)}
+                  >
+                    Por cobrar (S/ 0)
+                  </button>
+                  {PAY_PCTS.map((pct) => (
+                    <button
+                      key={pct}
+                      type="button"
+                      className="chip"
+                      style={{ padding: '4px 9px', fontSize: 11.5 }}
+                      onClick={() => applyPayPct(pct)}
+                    >
+                      {pct}%
+                    </button>
+                  ))}
                 </div>
 
                 <input
                   type="number"
                   step="any"
                   min="0"
-                  placeholder={totalNum > 0 ? `Vacío = pago completo (${money(totalNum)})` : 'Vacío = 100% del total'}
+                  placeholder={totalNum > 0 ? `Vacío = pago completo (${money(totalNum)})` : 'Vacío = 100% · 0 = por cobrar'}
                   value={form.paidNow}
                   onChange={(e) => setForm({ ...form, paidNow: e.target.value })}
                   style={{ background: 'var(--card)' }}
                 />
 
-                {previewRem > 0.01 && (
+                {isFormCredit && totalNum > 0 ? (
+                  <div style={{ fontSize: 12, color: 'var(--bad)', marginTop: 6 }}>
+                    Quedará como <strong>Por cobrar ({money(totalNum)})</strong> y se sumará a la deuda de clientes.
+                  </div>
+                ) : previewRem > 0.01 ? (
                   <div style={{ fontSize: 12, color: 'var(--warn)', marginTop: 6 }}>
                     Se registrará <strong>{money(paidNum)}</strong> hoy y quedará pendiente{' '}
                     <strong>{money(previewRem)}</strong> por cobrar.
                   </div>
-                )}
+                ) : null}
               </div>
 
-              <div style={{ marginBottom: 10 }}>
-                <div style={{ fontSize: 12, color: 'var(--mut)', marginBottom: 5 }}>Forma de pago</div>
-                <div className="chips" style={{ paddingBottom: 2, marginBottom: 0 }}>
-                  {PAY_METHODS.map((m) => (
-                    <button
-                      key={m}
-                      type="button"
-                      className={`chip ${form.payMethod === m ? 'on' : ''}`}
-                      onClick={() => setForm({ ...form, payMethod: m })}
-                    >
-                      {m}
-                    </button>
-                  ))}
+              {!isFormCredit ? (
+                <>
+                  <div style={{ marginBottom: 10 }}>
+                    <div style={{ fontSize: 12, color: 'var(--mut)', marginBottom: 5 }}>Forma de pago</div>
+                    <div className="chips" style={{ paddingBottom: 2, marginBottom: 0 }}>
+                      {PAY_METHODS.map((m) => (
+                        <button
+                          key={m}
+                          type="button"
+                          className={`chip ${form.payMethod === m ? 'on' : ''}`}
+                          onClick={() => setForm({ ...form, payMethod: m })}
+                        >
+                          {m}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <label className="field-label">
+                    Nro. de referencia / operación (opcional)
+                    <input
+                      value={form.payRef}
+                      onChange={(e) => setForm({ ...form, payRef: e.target.value })}
+                      placeholder="Ej. 048291"
+                    />
+                  </label>
+                </>
+              ) : (
+                <div style={{ fontSize: 12, color: 'var(--mut)', marginBottom: 10 }}>
+                  Elegirás la forma de pago (Yape, Plin, Efectivo o Depósito) cuando cobres esta venta.
                 </div>
-              </div>
+              )}
 
               <label className="field-label">
-                Nro. de referencia / operación (opcional)
+                Cliente {isFormCredit || previewRem > 0.01 ? '(recomendado para deuda)' : '(opcional)'}
                 <input
-                  value={form.payRef}
-                  onChange={(e) => setForm({ ...form, payRef: e.target.value })}
-                  placeholder="Ej. 048291"
+                  list="sales-customers-list"
+                  value={form.customerName}
+                  onChange={(e) => setForm({ ...form, customerName: e.target.value })}
+                  placeholder="Ej. Ana Torres"
                 />
+                <datalist id="sales-customers-list">
+                  {(state.customers || []).map((c) => (
+                    <option key={c.id} value={c.name} />
+                  ))}
+                </datalist>
               </label>
 
               <label className="field-label">
-                Detalle / cliente (opcional)
+                Detalle / concepto (opcional)
                 <input
                   value={form.concept}
                   onChange={(e) => setForm({ ...form, concept: e.target.value })}
-                  placeholder="Ej. Pedido Ana - 6 cookies"
+                  placeholder="Ej. Caja de 6 cookies"
                 />
               </label>
 

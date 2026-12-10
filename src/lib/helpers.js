@@ -262,3 +262,69 @@ export const recipesUsingItem = (itemId, recipes = []) => {
       (r.sliceEmpLines || []).some((l) => l.i === itemId)
   );
 };
+
+export const getOrderPaid = (order) => {
+  if (!order) return 0;
+  if (Array.isArray(order.payments) && order.payments.length > 0) {
+    return +order.payments.reduce((a, p) => a + (+p.amount || 0), 0).toFixed(2);
+  }
+  return order.sale ? +(+order.total || 0).toFixed(2) : 0;
+};
+
+export const calcCustomerDebt = (state) => {
+  const orders = state?.orders || [];
+  const fin = state?.fin || [];
+
+  const pendingOrders = [];
+  let ordersDebt = 0;
+  orders.forEach((o) => {
+    const total = +o.total || 0;
+    const paid = getOrderPaid(o);
+    const rem = Math.max(0, +(total - paid).toFixed(2));
+    if (rem > 0.01) {
+      ordersDebt += rem;
+      pendingOrders.push({
+        id: o.id,
+        kind: 'order',
+        customer: o.cust || 'Cliente',
+        desc: o.desc || 'Pedido',
+        total,
+        paid,
+        remaining: rem,
+        date: o.due || o.date || '',
+      });
+    }
+  });
+
+  const pendingSales = [];
+  let salesDebt = 0;
+  fin.forEach((f) => {
+    if (f.type === 'in' && (+f.remaining || 0) > 0.01) {
+      const rem = +(+f.remaining || 0).toFixed(2);
+      salesDebt += rem;
+      pendingSales.push({
+        id: f.id,
+        kind: 'sale',
+        customer: f.customerName || 'Venta directa',
+        desc: f.baseConcept || f.concept || 'Venta por cobrar',
+        total: +f.saleTotal || rem,
+        paid: Math.max(0, +((+f.saleTotal || rem) - rem).toFixed(2)),
+        remaining: rem,
+        date: f.date || '',
+      });
+    }
+  });
+
+  ordersDebt = +ordersDebt.toFixed(2);
+  salesDebt = +salesDebt.toFixed(2);
+  const totalDebt = +(ordersDebt + salesDebt).toFixed(2);
+  const items = [...pendingOrders, ...pendingSales].sort((a, b) => b.remaining - a.remaining);
+
+  return {
+    totalDebt,
+    ordersDebt,
+    salesDebt,
+    count: items.length,
+    items,
+  };
+};

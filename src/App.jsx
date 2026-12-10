@@ -18,6 +18,7 @@ import {
   User,
   Users,
   Landmark,
+  ChefHat,
 } from 'lucide-react';
 import { AppProvider, useApp } from './context/AppContext';
 import BottomNav from './components/BottomNav';
@@ -38,19 +39,33 @@ import Losses from './pages/Losses';
 import Settings from './pages/Settings';
 import { formatDateShort, initials, stockStatus, today } from './lib/helpers';
 
+const STOCK_SUBS = new Set(['inv', 'bulk', 'shop']);
+
+const addDays = (dateStr, days) => {
+  const [y, m, d] = (dateStr || today()).split('-').map(Number);
+  const dt = new Date(y, (m || 1) - 1, (d || 1) + days);
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+};
+
 function AppContent() {
   const { user, syncStatus, state } = useApp();
   const [tab, setTab] = useState('home');
   const [sub, setSub] = useState(null);
   const [targetRecipeId, setTargetRecipeId] = useState(null);
+  const [targetProdRecipeId, setTargetProdRecipeId] = useState(null);
+  const [targetProdOrderId, setTargetProdOrderId] = useState(null);
   const [logoError, setLogoError] = useState(false);
 
   const [openSaleNow, setOpenSaleNow] = useState(false);
   const [openExpNow, setOpenExpNow] = useState(false);
-  const [openNewRecipeNow, setOpenNewRecipeNow] = useState(false);
+  const [openOrderNow, setOpenOrderNow] = useState(false);
 
   const navigate = (nextTab, nextSub = null, recipeId = null) => {
-    setTab(nextTab);
+    let resolvedTab = nextTab;
+    if (resolvedTab === 'ops') {
+      resolvedTab = STOCK_SUBS.has(nextSub) ? 'stock' : 'fin';
+    }
+    setTab(resolvedTab);
     setSub(nextSub);
     setTargetRecipeId(recipeId);
     window.scrollTo(0, 0);
@@ -63,29 +78,46 @@ function AppContent() {
     window.scrollTo(0, 0);
   };
 
+  const openProductionFor = (recipeId = null, orderId = null) => {
+    setTargetProdRecipeId(recipeId);
+    setTargetProdOrderId(orderId);
+    navigate('kitchen', 'prod');
+  };
+
   const handleQuickAction = (action) => {
     if (action === 'prod') {
-      navigate('kitchen', 'prod');
+      openProductionFor(null, null);
     } else if (action === 'recipe') {
       navigate('kitchen', 'recipes');
-      setOpenNewRecipeNow(true);
+    } else if (action === 'order') {
+      navigate('kitchen', 'orders');
+      setOpenOrderNow(true);
     } else if (action === 'sale') {
-      navigate('ops', 'sales');
+      navigate('fin', 'sales');
       setOpenSaleNow(true);
     } else if (action === 'expense') {
-      navigate('ops', 'exp');
+      navigate('fin', 'exp');
       setOpenExpNow(true);
     }
   };
 
   const todayStr = today();
+  const soonStr = addDays(todayStr, 2);
   const lowCount = (state.ings || []).filter((i) => stockStatus(i).code !== 'ok').length;
   const shopCount = (state.shoppingList || []).length;
+
   const activeOrders = (state.orders || [])
     .filter((o) => o.st !== 'ent')
     .sort((a, b) => (a.due || '9').localeCompare(b.due || '9'));
   const pendOrders = activeOrders.length;
-  const expPt = (state.recipes || []).filter((r) => (r.pt || 0) > 0 && r.exp && r.exp <= todayStr);
+
+  // Recetas pendientes de producir vinculadas a pedidos
+  const pendingPrepOrders = activeOrders.filter((o) => o.needsPrep && o.recipeId);
+  const otherActiveOrders = activeOrders.filter((o) => !(o.needsPrep && o.recipeId));
+
+  // Productos terminados o ingredientes próximos a vencer (hoy o en los próximos 2 días)
+  const expPt = (state.recipes || []).filter((r) => (r.pt || 0) > 0 && r.exp && r.exp <= soonStr);
+  const expIngs = (state.ings || []).filter((i) => (i.stock || 0) > 0 && i.exp && i.exp <= soonStr);
 
   // Nombre / iniciales para el círculo de usuario
   const userName = (state.prefs?.userName || '').trim() || (user?.email ? user.email.split('@')[0] : '');
@@ -122,7 +154,7 @@ function AppContent() {
 
         <button
           type="button"
-          className={`user-avatar-btn ${user ? 'synced' : ''}`}
+          className={`user-avatar-btn ${user ? 'synced' : ''} ${tab === 'settings' ? 'active' : ''}`}
           onClick={() => handleTabChange('settings')}
           title={syncTitle}
           aria-label="Cuenta y ajustes"
@@ -161,11 +193,15 @@ function AppContent() {
               <ChevronRight size={17} color="var(--mut)" />
             </button>
 
-            <button className="set-row" onClick={() => setSub('prod')}>
+            <button className="set-row" onClick={() => openProductionFor(null, null)}>
               <span className="set-ico green"><ClipboardCheck size={18} /></span>
               <div className="set-body">
                 <div className="set-title">Registrar producción</div>
-                <div className="set-sub">Hornear lotes o armar lista de faltantes</div>
+                <div className="set-sub">
+                  {pendingPrepOrders.length > 0
+                    ? `${pendingPrepOrders.length} pendiente(s) de hornear`
+                    : 'Hornear lotes o armar lista de faltantes'}
+                </div>
               </div>
               <ChevronRight size={17} color="var(--mut)" />
             </button>
@@ -202,7 +238,7 @@ function AppContent() {
 
           <div className="set-group-title">En tu cocina hoy</div>
           <div className="list-card">
-            {activeOrders.length === 0 && lowCount === 0 && expPt.length === 0 ? (
+            {activeOrders.length === 0 && lowCount === 0 && expPt.length === 0 && expIngs.length === 0 ? (
               <div className="list-row" style={{ cursor: 'default' }}>
                 <span className="set-ico green"><Sparkles size={17} /></span>
                 <div className="row-main">
@@ -212,7 +248,31 @@ function AppContent() {
               </div>
             ) : (
               <>
-                {activeOrders.slice(0, 3).map((o) => (
+                {/* Recetas pendientes de producir (tocar lleva directo a Producción con ese pedido) */}
+                {pendingPrepOrders.map((o) => {
+                  const rec = (state.recipes || []).find((r) => r.id === o.recipeId);
+                  return (
+                    <button
+                      key={`prep-${o.id}`}
+                      className="list-row"
+                      onClick={() => openProductionFor(o.recipeId, o.id)}
+                    >
+                      <span className="set-ico amber"><ChefHat size={17} /></span>
+                      <div className="row-main">
+                        <div className="row-title">
+                          {rec ? `${rec.name} (${o.qty || 1} ${rec.mode === 'mold' ? 'molde(s)' : 'un.'})` : o.desc}
+                        </div>
+                        <div className="row-sub">
+                          Pedido de {o.cust} · Entrega: {formatDateShort(o.due)}
+                        </div>
+                      </div>
+                      <span className="tag warn">Por hornear</span>
+                    </button>
+                  );
+                })}
+
+                {/* Otros pedidos activos */}
+                {otherActiveOrders.slice(0, 3).map((o) => (
                   <button key={o.id} className="list-row" onClick={() => setSub('orders')}>
                     <span className="set-ico"><Clock size={17} /></span>
                     <div className="row-main">
@@ -226,7 +286,7 @@ function AppContent() {
                 ))}
 
                 {lowCount > 0 && (
-                  <button className="list-row" onClick={() => navigate('ops', 'inv')}>
+                  <button className="list-row" onClick={() => navigate('stock', 'inv')}>
                     <span className="set-ico red"><AlertTriangle size={17} /></span>
                     <div className="row-main">
                       <div className="row-title">{lowCount} insumo{lowCount === 1 ? '' : 's'} por reponer</div>
@@ -237,11 +297,22 @@ function AppContent() {
                 )}
 
                 {expPt.length > 0 && (
-                  <button className="list-row" onClick={() => navigate('ops', 'inv')}>
+                  <button className="list-row" onClick={() => navigate('stock', 'inv')}>
                     <span className="set-ico amber"><Clock size={17} /></span>
                     <div className="row-main">
                       <div className="row-title">{expPt.length} producto{expPt.length === 1 ? '' : 's'} por vencer</div>
                       <div className="row-sub">{expPt.map((r) => r.name).join(', ')}</div>
+                    </div>
+                    <ChevronRight size={16} color="var(--mut)" />
+                  </button>
+                )}
+
+                {expIngs.length > 0 && (
+                  <button className="list-row" onClick={() => navigate('stock', 'inv')}>
+                    <span className="set-ico amber"><Clock size={17} /></span>
+                    <div className="row-main">
+                      <div className="row-title">{expIngs.length} insumo{expIngs.length === 1 ? '' : 's'} por vencer</div>
+                      <div className="row-sub">{expIngs.map((i) => i.name).join(', ')}</div>
                     </div>
                     <ChevronRight size={16} color="var(--mut)" />
                   </button>
@@ -254,11 +325,11 @@ function AppContent() {
 
       {tab === 'kitchen' && sub === 'recipes' && (
         <Recipes
-          autoNew={openNewRecipeNow}
-          onAutoNewDone={() => setOpenNewRecipeNow(false)}
+          autoNew={false}
+          onAutoNewDone={() => {}}
           initialRecipeId={targetRecipeId}
           onClearInitialRecipe={() => setTargetRecipeId(null)}
-          onPrepare={() => setSub('prod')}
+          onPrepare={(rid) => openProductionFor(rid, null)}
           onBackToHub={() => setSub(null)}
         />
       )}
@@ -266,7 +337,15 @@ function AppContent() {
       {tab === 'kitchen' && sub === 'prod' && (
         <>
           <BackToHub label="Cocina" />
-          <Production onGoShopping={() => navigate('ops', 'shop')} />
+          <Production
+            onGoShopping={() => navigate('stock', 'shop')}
+            initialRecipeId={targetProdRecipeId}
+            initialOrderId={targetProdOrderId}
+            onClearInitial={() => {
+              setTargetProdRecipeId(null);
+              setTargetProdOrderId(null);
+            }}
+          />
         </>
       )}
 
@@ -280,7 +359,12 @@ function AppContent() {
       {tab === 'kitchen' && sub === 'orders' && (
         <>
           <BackToHub label="Cocina" />
-          <Orders onOpenCustomers={() => navigate('ops', 'customers')} />
+          <Orders
+            autoOpen={openOrderNow}
+            onAutoOpened={() => setOpenOrderNow(false)}
+            onOpenCustomers={() => navigate('fin', 'customers')}
+            onGoProduce={(ord) => openProductionFor(ord.recipeId, ord.id)}
+          />
         </>
       )}
 
@@ -291,13 +375,12 @@ function AppContent() {
         </>
       )}
 
-      {/* GESTIÓN */}
-      {tab === 'ops' && !sub && (
+      {/* ALMACÉN (Stock y abastecimiento) */}
+      {tab === 'stock' && !sub && (
         <div>
-          <h1 className="page-title editorial">Gestión</h1>
-          <p className="page-sub">Inventario, compras, finanzas y pedidos del día a día.</p>
+          <h1 className="page-title editorial">Almacén</h1>
+          <p className="page-sub">Stock, insumos y compras para tu cocina.</p>
 
-          <div className="set-group-title">Stock y abastecimiento</div>
           <div className="list-card">
             <button className="set-row" onClick={() => setSub('inv')}>
               <span className="set-ico green"><Boxes size={18} /></span>
@@ -330,8 +413,36 @@ function AppContent() {
               <ChevronRight size={17} color="var(--mut)" />
             </button>
           </div>
+        </div>
+      )}
 
-          <div className="set-group-title">Ventas y operaciones</div>
+      {tab === 'stock' && sub === 'inv' && (
+        <>
+          <BackToHub label="Almacén" />
+          <Inventory onOpenBulk={() => setSub('bulk')} />
+        </>
+      )}
+
+      {tab === 'stock' && sub === 'bulk' && (
+        <>
+          <BackToHub label="Almacén" />
+          <BulkPurchase onDone={() => setSub('inv')} />
+        </>
+      )}
+
+      {tab === 'stock' && sub === 'shop' && (
+        <>
+          <BackToHub label="Almacén" />
+          <ShoppingList onOpenBulk={() => setSub('bulk')} />
+        </>
+      )}
+
+      {/* FINANZAS (Ventas y operaciones) */}
+      {tab === 'fin' && !sub && (
+        <div>
+          <h1 className="page-title editorial">Finanzas</h1>
+          <p className="page-sub">Ventas, gastos, cuentas y clientes del día a día.</p>
+
           <div className="list-card">
             <button className="set-row" onClick={() => setSub('sales')}>
               <span className="set-ico green"><Receipt size={18} /></span>
@@ -370,59 +481,33 @@ function AppContent() {
               </div>
               <ChevronRight size={17} color="var(--mut)" />
             </button>
-
           </div>
         </div>
       )}
 
-      {tab === 'ops' && sub === 'inv' && (
+      {tab === 'fin' && sub === 'sales' && (
         <>
-          <BackToHub label="Gestión" />
-          <Inventory onOpenBulk={() => setSub('bulk')} />
-        </>
-      )}
-
-      {tab === 'ops' && sub === 'bulk' && (
-        <>
-          <BackToHub label="Gestión" />
-          <BulkPurchase onDone={() => setSub('inv')} />
-        </>
-      )}
-
-      {tab === 'ops' && sub === 'shop' && (
-        <>
-          <BackToHub label="Gestión" />
-          <ShoppingList onOpenBulk={() => setSub('bulk')} />
-        </>
-      )}
-
-      {tab === 'ops' && sub === 'sales' && (
-        <>
-          <BackToHub label="Gestión" />
+          <BackToHub label="Finanzas" />
           <Sales autoOpen={openSaleNow} onAutoOpened={() => setOpenSaleNow(false)} />
         </>
       )}
 
-      {tab === 'ops' && sub === 'exp' && (
+      {tab === 'fin' && sub === 'exp' && (
         <>
-          <BackToHub label="Gestión" />
+          <BackToHub label="Finanzas" />
           <Expenses autoOpen={openExpNow} onAutoOpened={() => setOpenExpNow(false)} />
         </>
       )}
 
-      {tab === 'ops' && sub === 'accounts' && (
-        <>
-          <BackToHub label="Gestión" />
-          <Accounts />
-        </>
+      {tab === 'fin' && sub === 'accounts' && (
+        <Accounts onBackToHub={() => setSub(null)} />
       )}
 
-      {tab === 'ops' && sub === 'customers' && (
+      {tab === 'fin' && sub === 'customers' && (
         <Customers onBackToHub={() => setSub(null)} />
       )}
 
-
-      {/* AJUSTES */}
+      {/* AJUSTES (accesible desde el avatar superior derecho) */}
       {tab === 'settings' && <Settings />}
 
       <BottomNav tab={tab} setTab={handleTabChange} onQuickAction={handleQuickAction} />

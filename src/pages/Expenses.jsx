@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Plus, X, Trash2, Check, AlertTriangle } from 'lucide-react';
+import { Plus, X, Trash2, Check, AlertTriangle, ChevronRight } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import MonthPicker from '../components/MonthPicker';
-import {PAY_METHODS, calcCajaImpact, money, today, uid, formatDateTime} from '../lib/helpers';
+import { PAY_METHODS, calcCajaImpact, money, today, uid, formatDateTime } from '../lib/helpers';
 
 export default function Expenses({ autoOpen, onAutoOpened }) {
   const { state, updateState, showToast } = useApp();
@@ -11,6 +11,10 @@ export default function Expenses({ autoOpen, onAutoOpened }) {
   const [groupMode, setGroupMode] = useState('list'); // list | type
   const [open, setOpen] = useState(false);
   const [cajaWarn, setCajaWarn] = useState(null);
+
+  // Pop-up de detalle y confirmación de borrado
+  const [detailExp, setDetailExp] = useState(null);
+  const [confirmDelete, setConfirmDelete] = useState(null);
 
   const [form, setForm] = useState({
     concept: '',
@@ -50,7 +54,7 @@ export default function Expenses({ autoOpen, onAutoOpened }) {
       type: 'out',
       cost: form.cost,
       concept,
-      amount,
+      amount: +amount.toFixed(2),
       payMethod: form.payMethod,
       fromCaja: impact?.fromCaja || 0,
     };
@@ -83,7 +87,7 @@ export default function Expenses({ autoOpen, onAutoOpened }) {
     commitExpense(amount, impact);
   };
 
-  const handleDelete = (item) => {
+  const executeDelete = (item) => {
     updateState((prev) => ({
       ...prev,
       fin: (prev.fin || []).filter((f) => f.id !== item.id),
@@ -95,6 +99,8 @@ export default function Expenses({ autoOpen, onAutoOpened }) {
             }
           : prev.caja,
     }));
+    setConfirmDelete(null);
+    setDetailExp(null);
     showToast(item.fromCaja > 0 ? 'Gasto eliminado y caja chica restaurada' : 'Gasto eliminado');
   };
 
@@ -109,7 +115,7 @@ export default function Expenses({ autoOpen, onAutoOpened }) {
     .reduce((acc, l) => acc + (+l.amount || 0), 0);
 
   const renderRow = (g) => (
-    <div key={g.id} className="list-row" style={{ cursor: 'default' }}>
+    <button key={g.id} type="button" className="list-row" onClick={() => setDetailExp(g)}>
       <div className="row-main">
         <div className="row-title">{g.concept}</div>
         <div className="row-sub">{formatDateTime(g.date, g.ts)}</div>
@@ -119,18 +125,11 @@ export default function Expenses({ autoOpen, onAutoOpened }) {
           {g.fromCaja > 0 && <span className="tag warn">Caja chica {money(g.fromCaja)}</span>}
         </div>
       </div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flex: 'none' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 5, flex: 'none' }}>
         <strong style={{ color: 'var(--bad)', fontSize: 15 }}>−{money(g.amount)}</strong>
-        <button
-          className="icon-btn"
-          style={{ width: 32, height: 32 }}
-          onClick={() => handleDelete(g)}
-          aria-label="Eliminar gasto"
-        >
-          <Trash2 size={15} />
-        </button>
+        <ChevronRight size={16} color="var(--mut)" />
       </div>
-    </div>
+    </button>
   );
 
   const fijos = monthExpenses.filter((g) => g.cost === 'fijo');
@@ -204,6 +203,77 @@ export default function Expenses({ autoOpen, onAutoOpened }) {
             </>
           )}
         </>
+      )}
+
+      {/* Pop-up Detalle de Gasto */}
+      {detailExp && (
+        <div className="modal-backdrop" onClick={() => setDetailExp(null)}>
+          <div className="modal-box" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <h3>Detalle de gasto</h3>
+              <button className="icon-btn" onClick={() => setDetailExp(null)}><X size={18} /></button>
+            </div>
+
+            <div style={{ marginBottom: 12 }}>
+              <div style={{ fontSize: 16, fontWeight: 600, color: 'var(--ink)' }}>{detailExp.concept}</div>
+              <div style={{ fontSize: 12.5, color: 'var(--mut)', marginTop: 2 }}>
+                {formatDateTime(detailExp.date, detailExp.ts)}
+              </div>
+            </div>
+
+            <div className="sum-row">
+              <span style={{ color: 'var(--mut)' }}>Monto</span>
+              <strong style={{ color: 'var(--bad)' }}>−{money(detailExp.amount)}</strong>
+            </div>
+            <div className="sum-row">
+              <span style={{ color: 'var(--mut)' }}>Tipo de costo</span>
+              <strong>{detailExp.cost === 'fijo' ? 'Costo fijo' : 'Costo variable'}</strong>
+            </div>
+            <div className="sum-row">
+              <span style={{ color: 'var(--mut)' }}>Forma de pago</span>
+              <strong>{detailExp.payMethod || 'Sin especificar'}</strong>
+            </div>
+            {detailExp.fromCaja > 0 && (
+              <div className="sum-row">
+                <span style={{ color: 'var(--mut)' }}>Tomado de caja chica</span>
+                <strong style={{ color: 'var(--warn)' }}>{money(detailExp.fromCaja)}</strong>
+              </div>
+            )}
+
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginTop: 16 }}>
+              <button type="button" className="btn danger sm" onClick={() => setConfirmDelete(detailExp)}>
+                <Trash2 size={14} /> Eliminar
+              </button>
+              <button type="button" className="btn ghost sm" onClick={() => setDetailExp(null)}>
+                Cerrar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Confirmación segura antes de eliminar gasto */}
+      {confirmDelete && (
+        <div className="modal-backdrop" onClick={() => setConfirmDelete(null)}>
+          <div className="modal-box" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <h3 style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--bad)' }}>
+                <AlertTriangle size={18} /> Eliminar gasto
+              </h3>
+              <button className="icon-btn" onClick={() => setConfirmDelete(null)}><X size={18} /></button>
+            </div>
+            <p style={{ fontSize: 13.5, marginTop: 0, color: 'var(--ink-soft)' }}>
+              ¿Seguro que deseas eliminar <strong>{confirmDelete.concept}</strong> ({money(confirmDelete.amount)})? Esta acción no se puede deshacer.
+              {confirmDelete.fromCaja > 0 && ' El monto descontado de tu caja chica será restaurado.'}
+            </p>
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 14 }}>
+              <button type="button" className="btn ghost sm" onClick={() => setConfirmDelete(null)}>Cancelar</button>
+              <button type="button" className="btn danger sm" onClick={() => executeDelete(confirmDelete)}>
+                <Trash2 size={14} /> Sí, eliminar
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {open && (

@@ -2,6 +2,8 @@ import { useState } from 'react';
 import {
   ArrowLeftRight,
   ArrowRight,
+  ArrowDownLeft,
+  ArrowUpRight,
   Smartphone,
   Banknote,
   Landmark,
@@ -11,9 +13,27 @@ import {
   Check,
   HelpCircle,
   Star,
+  History,
+  Users,
+  ChevronLeft,
+  ChevronRight,
+  AlertTriangle,
+  Flame,
+  ClipboardList,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { PAY_METHODS, calcBizMoney, formatDateTime, money, monthLabel, today, uid } from '../lib/helpers';
+import MonthPicker from '../components/MonthPicker';
+import {
+  PAY_METHODS,
+  calcBizMoney,
+  calcCustomerDebt,
+  formatDateShort,
+  formatDateTime,
+  money,
+  monthLabel,
+  today,
+  uid,
+} from '../lib/helpers';
 
 const UNASSIGNED = 'Sin asignar';
 
@@ -24,11 +44,30 @@ const ACCOUNT_META = {
   Depósito: { icon: Landmark, sub: 'Cuenta principal', tone: 'green', isMain: true },
 };
 
-export default function Accounts() {
+const HIST_FILTERS = [
+  { id: 'all', label: 'Todos' },
+  { id: 'in', label: 'Ingresos' },
+  { id: 'out', label: 'Egresos' },
+  { id: 'loss', label: 'Mermas' },
+  { id: 'transfer', label: 'Entre cuentas' },
+];
+
+export default function Accounts({ onBackToHub }) {
   const { state, updateState, showToast } = useApp();
+  const curMonth = today().slice(0, 7);
+
+  const [showGeneralHistory, setShowGeneralHistory] = useState(false);
   const [viewMode, setViewMode] = useState('total'); // total | month
   const [transferOpen, setTransferOpen] = useState(false);
+  const [transferHistOpen, setTransferHistOpen] = useState(false);
   const [baseOpen, setBaseOpen] = useState(false);
+  const [debtModalOpen, setDebtModalOpen] = useState(false);
+
+  // Historial general por mes + filtros + pop-up detalle
+  const [histMonth, setHistMonth] = useState(curMonth);
+  const [histFilter, setHistFilter] = useState('all');
+  const [detailMov, setDetailMov] = useState(null);
+  const [confirmDelete, setConfirmDelete] = useState(null); // { kind: 'fin' | 'transfer', item, title }
 
   const [tForm, setTForm] = useState({
     from: 'Efectivo',
@@ -46,14 +85,13 @@ export default function Accounts() {
     Depósito: String(savedBases['Depósito'] || ''),
   });
 
-  const curMonth = today().slice(0, 7);
   const biz = calcBizMoney(state);
+  const debtInfo = calcCustomerDebt(state);
   const fin = state.fin || [];
   const transfers = [...(state.transfers || [])].sort(
     (a, b) => (b.ts || 0) - (a.ts || 0) || (b.date || '').localeCompare(a.date || '')
   );
 
-  // Saldos reales totales (siempre se usan para mostrar cuánto hay disponible al transferir)
   const computeBalances = (finList, trList, includeBases) => {
     const s = {};
     PAY_METHODS.forEach((m) => {
@@ -114,12 +152,49 @@ export default function Accounts() {
   const unassignedNet = viewData.uNet;
   const showUnassigned = Math.abs(unassignedNet) > 0.01;
 
-  // Mapa de saldos reales disponibles para el modal de "Mover dinero"
   const liveBalanceMap = { [UNASSIGNED]: totalData.uNet };
   totalData.accs.forEach((a) => {
     liveBalanceMap[a.name] = a.balance;
   });
   const selectedFromBalance = liveBalanceMap[tForm.from] ?? 0;
+
+  // Historial general unificado del mes seleccionado
+  const monthFinAll = fin.filter((f) => (f.date || '').startsWith(histMonth));
+  const monthTrAll = transfers.filter((t) => (t.date || '').startsWith(histMonth));
+
+  const generalMovements = [
+    ...monthFinAll.map((f) => ({
+      uid: `fin-${f.id}`,
+      kind: 'fin',
+      movType: f.type, // 'in' | 'out' | 'loss'
+      date: f.date || '',
+      ts: f.ts || 0,
+      title: f.concept || (f.type === 'in' ? 'Ingreso' : f.type === 'out' ? 'Egreso' : 'Merma'),
+      amount: +f.amount || 0,
+      raw: f,
+    })),
+    ...monthTrAll.map((t) => ({
+      uid: `tr-${t.id}`,
+      kind: 'transfer',
+      movType: 'transfer',
+      date: t.date || '',
+      ts: t.ts || 0,
+      title: `${t.from} → ${t.to}`,
+      amount: +t.amount || 0,
+      raw: t,
+    })),
+  ].sort((a, b) => (b.ts || 0) - (a.ts || 0) || (b.date || '').localeCompare(a.date || ''));
+
+  const curMonthMovCount =
+    fin.filter((f) => (f.date || '').startsWith(curMonth)).length +
+    transfers.filter((t) => (t.date || '').startsWith(curMonth)).length;
+
+  const histInTotal = monthFinAll.filter((f) => f.type === 'in').reduce((a, f) => a + (+f.amount || 0), 0);
+  const histOutTotal = monthFinAll.filter((f) => f.type === 'out').reduce((a, f) => a + (+f.amount || 0), 0);
+
+  const visibleMovements = generalMovements.filter((m) =>
+    histFilter === 'all' ? true : m.movType === histFilter
+  );
 
   const openTransfer = (presetFrom = 'Efectivo', presetTo = 'Depósito', presetAmt = '') => {
     setTForm({
@@ -149,7 +224,7 @@ export default function Accounts() {
       ts: Date.now(),
       from: tForm.from,
       to: tForm.to,
-      amount,
+      amount: +amount.toFixed(2),
       note: tForm.note.trim(),
     };
 
@@ -162,12 +237,59 @@ export default function Accounts() {
     showToast(`Movido ${money(amount)} de ${tForm.from} a ${tForm.to}`);
   };
 
-  const handleDeleteTransfer = (id) => {
-    updateState((prev) => ({
-      ...prev,
-      transfers: (prev.transfers || []).filter((t) => t.id !== id),
-    }));
-    showToast('Movimiento eliminado');
+  const executeDeleteConfirmed = () => {
+    if (!confirmDelete) return;
+    const { kind, item } = confirmDelete;
+
+    if (kind === 'transfer') {
+      updateState((prev) => ({
+        ...prev,
+        transfers: (prev.transfers || []).filter((t) => t.id !== item.id),
+      }));
+      showToast('Movimiento entre cuentas eliminado');
+    } else if (kind === 'fin') {
+      updateState((prev) => {
+        let nextRecipes = prev.recipes;
+        let nextIngs = prev.ings;
+        let nextCaja = prev.caja;
+
+        if (item.type === 'in' && item.items?.length) {
+          nextRecipes = prev.recipes.map((r) => {
+            const match = item.items.find((it) => it.rid === r.id);
+            return match ? { ...r, pt: +((r.pt || 0) + match.q).toFixed(2) } : r;
+          });
+        }
+        if (item.type === 'out' && item.fromCaja > 0) {
+          nextCaja = {
+            ...(prev.caja || { asignado: 0, disponible: 0 }),
+            disponible: +((prev.caja?.disponible || 0) + item.fromCaja).toFixed(2),
+          };
+        }
+        if (item.type === 'loss' && item.ls) {
+          if (item.ls.k === 'p') {
+            nextRecipes = prev.recipes.map((r) =>
+              r.id === item.ls.id ? { ...r, pt: +((r.pt || 0) + item.ls.q).toFixed(2) } : r
+            );
+          } else {
+            nextIngs = prev.ings.map((i) =>
+              i.id === item.ls.id ? { ...i, stock: +((i.stock || 0) + item.ls.q).toFixed(2) } : i
+            );
+          }
+        }
+
+        return {
+          ...prev,
+          recipes: nextRecipes,
+          ings: nextIngs,
+          caja: nextCaja,
+          fin: (prev.fin || []).filter((f) => f.id !== item.id),
+        };
+      });
+      showToast('Movimiento eliminado');
+    }
+
+    setConfirmDelete(null);
+    setDetailMov(null);
   };
 
   const openBases = () => {
@@ -203,11 +325,321 @@ export default function Accounts() {
   const hasAnyUnassigned = Math.abs(totalData.uNet) > 0.01;
   const fromOptions = hasAnyUnassigned || tForm.from === UNASSIGNED ? [UNASSIGNED, ...PAY_METHODS] : PAY_METHODS;
 
+  const getMovLabel = (type) => {
+    if (type === 'in') return 'Ingreso';
+    if (type === 'out') return 'Egreso';
+    if (type === 'loss') return 'Merma';
+    return 'Entre cuentas';
+  };
+
+  // =========================================================================
+  // PÁGINA DEDICADA: HISTORIAL GENERAL COMPLETO
+  // =========================================================================
+  if (showGeneralHistory) {
+    return (
+      <div>
+        <button
+          type="button"
+          className="back-btn"
+          onClick={() => {
+            setShowGeneralHistory(false);
+            window.scrollTo(0, 0);
+          }}
+        >
+          <ChevronLeft size={15} /> Cuentas y saldos
+        </button>
+
+        <h1 className="page-title long" style={{ margin: 0 }}>Historial general</h1>
+        <p className="page-sub" style={{ margin: '2px 0 12px' }}>
+          Todos tus ingresos, egresos, mermas y movimientos entre cuentas.
+        </p>
+
+        <div className="card" style={{ marginBottom: 10 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 10 }}>
+            <span style={{ fontSize: 12.5, color: 'var(--mut)', fontWeight: 500 }}>Resumen del mes</span>
+            <MonthPicker value={histMonth} onChange={setHistMonth} maxMonth={curMonth} />
+          </div>
+          <div className="metrics-3" style={{ marginBottom: 0 }}>
+            <div className="metric-box" style={{ background: 'var(--field)', border: 0 }}>
+              <small>Ingresos</small>
+              <strong style={{ color: 'var(--ok)' }}>+{money(histInTotal)}</strong>
+            </div>
+            <div className="metric-box" style={{ background: 'var(--field)', border: 0 }}>
+              <small>Egresos</small>
+              <strong style={{ color: 'var(--bad)' }}>−{money(histOutTotal)}</strong>
+            </div>
+            <div className="metric-box" style={{ background: 'var(--field)', border: 0 }}>
+              <small>Flujo neto</small>
+              <strong style={{ color: histInTotal - histOutTotal < 0 ? 'var(--bad)' : 'var(--ink)' }}>
+                {money(histInTotal - histOutTotal)}
+              </strong>
+            </div>
+          </div>
+        </div>
+
+        <div className="chips">
+          {HIST_FILTERS.map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              className={`chip ${histFilter === f.id ? 'on' : ''}`}
+              onClick={() => setHistFilter(f.id)}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="list-card">
+          {visibleMovements.length === 0 ? (
+            <p className="page-sub" style={{ padding: 16, margin: 0 }}>
+              Sin movimientos registrados en {monthLabel(histMonth)}.
+            </p>
+          ) : (
+            visibleMovements.map((m) => {
+              const isIn = m.movType === 'in';
+              const isOut = m.movType === 'out';
+              const isLoss = m.movType === 'loss';
+              const isCreditZero = isIn && m.amount <= 0.001 && (+m.raw.remaining || 0) > 0.01;
+
+              return (
+                <button
+                  key={m.uid}
+                  type="button"
+                  className="list-row"
+                  onClick={() => setDetailMov(m)}
+                >
+                  <span
+                    className={`set-ico ${
+                      isIn ? 'green' : isOut ? 'red' : isLoss ? 'amber' : ''
+                    }`}
+                    style={{ width: 34, height: 34 }}
+                  >
+                    {isIn ? (
+                      <ArrowDownLeft size={16} />
+                    ) : isOut ? (
+                      <ArrowUpRight size={16} />
+                    ) : isLoss ? (
+                      <Flame size={15} />
+                    ) : (
+                      <ArrowLeftRight size={15} />
+                    )}
+                  </span>
+
+                  <div className="row-main">
+                    <div className="row-title">{m.title}</div>
+                    <div className="row-sub">
+                      {formatDateTime(m.date, m.ts)}
+                      {m.kind === 'fin' && m.raw.payMethod ? ` · ${m.raw.payMethod}` : ''}
+                      {m.kind === 'transfer' && m.raw.note ? ` · ${m.raw.note}` : ''}
+                    </div>
+                    <div className="tag-row">
+                      <span className={`tag ${isIn ? 'ok' : isOut ? 'bad' : isLoss ? 'warn' : ''}`}>
+                        {getMovLabel(m.movType)}
+                      </span>
+                      {m.kind === 'fin' && (+m.raw.remaining || 0) > 0.01 && (
+                        <span className="tag warn">Resta {money(m.raw.remaining)}</span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 5, flex: 'none' }}>
+                    <strong
+                      style={{
+                        fontSize: 14.5,
+                        whiteSpace: 'nowrap',
+                        color: isCreditZero
+                          ? 'var(--bad)'
+                          : isIn
+                          ? 'var(--ok)'
+                          : isOut || isLoss
+                          ? 'var(--bad)'
+                          : 'var(--ink)',
+                      }}
+                    >
+                      {isCreditZero
+                        ? money(m.raw.saleTotal || m.raw.remaining)
+                        : isIn
+                        ? `+${money(m.amount)}`
+                        : isOut || isLoss
+                        ? `−${money(m.amount)}`
+                        : money(m.amount)}
+                    </strong>
+                    <ChevronRight size={15} color="var(--mut)" />
+                  </div>
+                </button>
+              );
+            })
+          )}
+        </div>
+
+        {/* Pop-up Detalle de cualquier movimiento del Historial General */}
+        {detailMov && (
+          <div className="modal-backdrop" onClick={() => setDetailMov(null)}>
+            <div className="modal-box" onClick={(e) => e.stopPropagation()}>
+              <div className="modal-head">
+                <h3>Detalle de movimiento</h3>
+                <button className="icon-btn" onClick={() => setDetailMov(null)}><X size={18} /></button>
+              </div>
+
+              <div style={{ marginBottom: 12 }}>
+                <span
+                  className={`tag ${
+                    detailMov.movType === 'in'
+                      ? 'ok'
+                      : detailMov.movType === 'out'
+                      ? 'bad'
+                      : detailMov.movType === 'loss'
+                      ? 'warn'
+                      : ''
+                  }`}
+                >
+                  {getMovLabel(detailMov.movType)}
+                </span>
+                <div style={{ fontSize: 16, fontWeight: 600, color: 'var(--ink)', marginTop: 6 }}>
+                  {detailMov.title}
+                </div>
+                <div style={{ fontSize: 12.5, color: 'var(--mut)', marginTop: 2 }}>
+                  {formatDateTime(detailMov.date, detailMov.ts)}
+                </div>
+              </div>
+
+              {detailMov.kind === 'transfer' ? (
+                <>
+                  <div className="sum-row">
+                    <span style={{ color: 'var(--mut)' }}>Desde</span>
+                    <strong>{detailMov.raw.from}</strong>
+                  </div>
+                  <div className="sum-row">
+                    <span style={{ color: 'var(--mut)' }}>Hacia</span>
+                    <strong>{detailMov.raw.to}</strong>
+                  </div>
+                  <div className="sum-row">
+                    <span style={{ color: 'var(--mut)' }}>Monto movido</span>
+                    <strong>{money(detailMov.amount)}</strong>
+                  </div>
+                  {detailMov.raw.note && (
+                    <div className="sum-row">
+                      <span style={{ color: 'var(--mut)' }}>Nota</span>
+                      <strong>{detailMov.raw.note}</strong>
+                    </div>
+                  )}
+                </>
+              ) : (
+                <>
+                  <div className="sum-row">
+                    <span style={{ color: 'var(--mut)' }}>Monto</span>
+                    <strong style={{ color: detailMov.movType === 'in' ? 'var(--ok)' : 'var(--bad)' }}>
+                      {detailMov.movType === 'in' ? '+' : '−'}{money(detailMov.amount)}
+                    </strong>
+                  </div>
+                  {detailMov.raw.saleTotal > detailMov.amount && (
+                    <div className="sum-row">
+                      <span style={{ color: 'var(--mut)' }}>Total de la venta</span>
+                      <strong>{money(detailMov.raw.saleTotal)}</strong>
+                    </div>
+                  )}
+                  {(+detailMov.raw.remaining || 0) > 0.01 && (
+                    <div className="sum-row">
+                      <span style={{ color: 'var(--mut)' }}>Saldo pendiente</span>
+                      <strong style={{ color: 'var(--bad)' }}>{money(detailMov.raw.remaining)}</strong>
+                    </div>
+                  )}
+                  {detailMov.raw.customerName && (
+                    <div className="sum-row">
+                      <span style={{ color: 'var(--mut)' }}>Cliente</span>
+                      <strong>{detailMov.raw.customerName}</strong>
+                    </div>
+                  )}
+                  {detailMov.raw.payMethod && (
+                    <div className="sum-row">
+                      <span style={{ color: 'var(--mut)' }}>Cuenta / método</span>
+                      <strong>{detailMov.raw.payMethod}</strong>
+                    </div>
+                  )}
+                  {detailMov.raw.payRef && (
+                    <div className="sum-row">
+                      <span style={{ color: 'var(--mut)' }}>Nro. operación</span>
+                      <strong>{detailMov.raw.payRef}</strong>
+                    </div>
+                  )}
+                  {detailMov.raw.cost && (
+                    <div className="sum-row">
+                      <span style={{ color: 'var(--mut)' }}>Clasificación</span>
+                      <strong>{detailMov.raw.cost === 'fijo' ? 'Costo fijo' : 'Costo variable'}</strong>
+                    </div>
+                  )}
+                  {detailMov.raw.fromCaja > 0 && (
+                    <div className="sum-row">
+                      <span style={{ color: 'var(--mut)' }}>Usado de caja chica</span>
+                      <strong style={{ color: 'var(--warn)' }}>{money(detailMov.raw.fromCaja)}</strong>
+                    </div>
+                  )}
+                  {detailMov.raw.ls?.r && (
+                    <div className="sum-row">
+                      <span style={{ color: 'var(--mut)' }}>Motivo de merma</span>
+                      <strong>{detailMov.raw.ls.r}</strong>
+                    </div>
+                  )}
+                </>
+              )}
+
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginTop: 16 }}>
+                <button
+                  type="button"
+                  className="btn danger sm"
+                  onClick={() => setConfirmDelete({ kind: detailMov.kind, item: detailMov.raw, title: detailMov.title })}
+                >
+                  <Trash2 size={14} /> Eliminar
+                </button>
+                <button type="button" className="btn ghost sm" onClick={() => setDetailMov(null)}>
+                  Cerrar
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Confirmación de borrado segura */}
+        {confirmDelete && (
+          <div className="modal-backdrop" onClick={() => setConfirmDelete(null)}>
+            <div className="modal-box" onClick={(e) => e.stopPropagation()}>
+              <div className="modal-head">
+                <h3 style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--bad)' }}>
+                  <AlertTriangle size={18} /> Confirmar eliminación
+                </h3>
+                <button className="icon-btn" onClick={() => setConfirmDelete(null)}><X size={18} /></button>
+              </div>
+              <p style={{ fontSize: 13.5, marginTop: 0, color: 'var(--ink-soft)' }}>
+                ¿Seguro que deseas eliminar <strong>{confirmDelete.title}</strong>? Esta acción no se puede deshacer.
+              </p>
+              <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 14 }}>
+                <button type="button" className="btn ghost sm" onClick={() => setConfirmDelete(null)}>Cancelar</button>
+                <button type="button" className="btn danger sm" onClick={executeDeleteConfirmed}>
+                  <Trash2 size={14} /> Sí, eliminar
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // PÁGINA PRINCIPAL: CUENTAS Y SALDOS
+  // =========================================================================
   return (
     <div>
+      {onBackToHub && (
+        <button type="button" className="back-btn" onClick={onBackToHub}>
+          <ChevronLeft size={15} /> Finanzas
+        </button>
+      )}
+
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
         <div>
-          <h1 className="page-title" style={{ margin: 0 }}>Cuentas y saldos</h1>
+          <h1 className="page-title long" style={{ margin: 0 }}>Cuentas y saldos</h1>
           <p className="page-sub" style={{ margin: '2px 0 0' }}>Separa tu dinero por Yape, Plin, efectivo y banco.</p>
         </div>
       </div>
@@ -229,14 +661,23 @@ export default function Accounts() {
 
         <div className="hero-divider" />
 
-        <div style={{ display: 'flex', gap: 8 }}>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
           <button
             type="button"
             className="btn lime sm"
             style={{ flex: 1, minHeight: 36 }}
             onClick={() => openTransfer()}
           >
-            <ArrowLeftRight size={15} /> Mover dinero entre cuentas
+            <ArrowLeftRight size={15} /> Mover entre cuentas
+          </button>
+          <button
+            type="button"
+            className="hero-adjust-btn"
+            style={{ minHeight: 36, padding: '0 12px', fontSize: 12.5, flex: 'none' }}
+            onClick={() => setTransferHistOpen(true)}
+            title="Ver historial de movimientos entre cuentas"
+          >
+            <History size={14} /> Historial{transfers.length > 0 ? ` (${transfers.length})` : ''}
           </button>
         </div>
       </div>
@@ -330,7 +771,56 @@ export default function Accounts() {
         })}
       </div>
 
-      {/* Tarjeta compacta de dinero sin cuenta asignada (clicable para repartir) */}
+      {/* Indicador de Deuda total de clientes (Por cobrar) */}
+      <button
+        type="button"
+        className="card"
+        onClick={() => setDebtModalOpen(true)}
+        style={{
+          width: '100%',
+          padding: '12px 14px',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 12,
+          textAlign: 'left',
+          cursor: 'pointer',
+          borderColor: debtInfo.totalDebt > 0.01 ? 'var(--bad)' : 'var(--line)',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+          <span
+            className={`set-ico ${debtInfo.totalDebt > 0.01 ? 'red' : 'green'}`}
+            style={{ width: 36, height: 36, flex: 'none' }}
+          >
+            <Users size={17} />
+          </span>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: 13.5, fontWeight: 500, color: 'var(--ink)' }}>
+              Por cobrar a clientes
+            </div>
+            <div style={{ fontSize: 11.5, color: 'var(--mut)' }}>
+              {debtInfo.count > 0
+                ? `${debtInfo.count} ${debtInfo.count === 1 ? 'cuenta pendiente' : 'cuentas pendientes'} · Toca para ver detalle`
+                : 'Sin deudas pendientes por cobrar'}
+            </div>
+          </div>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 4, flex: 'none' }}>
+          <strong
+            style={{
+              fontSize: 16,
+              color: debtInfo.totalDebt > 0.01 ? 'var(--bad)' : 'var(--ok)',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {money(debtInfo.totalDebt)}
+          </strong>
+          <ChevronRight size={16} color="var(--mut)" />
+        </div>
+      </button>
+
+      {/* Tarjeta compacta de dinero sin cuenta asignada */}
       {showUnassigned && (
         <button
           type="button"
@@ -362,46 +852,172 @@ export default function Accounts() {
         </button>
       )}
 
-      {/* Historial de movimientos entre cuentas */}
-      <div className="set-group-title">Movimientos entre cuentas ({trFiltered.length})</div>
-      <div className="list-card">
-        {trFiltered.length === 0 ? (
-          <p className="page-sub" style={{ padding: 14, margin: 0 }}>
-            Sin transferencias internas. Usa "Mover dinero entre cuentas" cuando deposites efectivo al banco o pases de Yape a Plin.
-          </p>
-        ) : (
-          trFiltered.map((t) => (
-            <div key={t.id} className="list-row" style={{ cursor: 'default' }}>
-              <span className="set-ico" style={{ width: 34, height: 34 }}>
-                <ArrowLeftRight size={15} />
-              </span>
-              <div className="row-main">
-                <div className="row-title" style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-                  <span>{t.from}</span>
-                  <ArrowRight size={13} color="var(--mut)" />
-                  <span>{t.to}</span>
-                </div>
-                <div className="row-sub">
-                  {formatDateTime(t.date, t.ts)} {t.note ? `· ${t.note}` : ''}
-                </div>
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flex: 'none' }}>
-                <strong style={{ fontSize: 14, whiteSpace: 'nowrap' }}>{money(t.amount)}</strong>
-                <button
-                  className="icon-btn"
-                  style={{ width: 30, height: 30 }}
-                  onClick={() => handleDeleteTransfer(t.id)}
-                  aria-label="Eliminar transferencia"
-                >
-                  <Trash2 size={14} />
-                </button>
-              </div>
+      {/* Botón al final para abrir la página completa de Historial general */}
+      <button
+        type="button"
+        className="card"
+        onClick={() => {
+          setShowGeneralHistory(true);
+          window.scrollTo(0, 0);
+        }}
+        style={{
+          width: '100%',
+          padding: '13px 14px',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 12,
+          textAlign: 'left',
+          cursor: 'pointer',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+          <span className="set-ico lime" style={{ width: 36, height: 36, flex: 'none' }}>
+            <ClipboardList size={17} />
+          </span>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: 14, fontWeight: 500, color: 'var(--ink)' }}>
+              Ver historial general
             </div>
-          ))
-        )}
-      </div>
+            <div style={{ fontSize: 11.5, color: 'var(--mut)' }}>
+              Ingresos, egresos, mermas y transferencias · {curMonthMovCount} este mes
+            </div>
+          </div>
+        </div>
+        <ChevronRight size={17} color="var(--mut)" style={{ flex: 'none' }} />
+      </button>
 
-      {/* Modal Mover dinero entre cuentas (con saldo disponible y botón Pasar todo) */}
+      {/* Modal Historial de movimientos entre cuentas (botón al lado de Mover entre cuentas) */}
+      {transferHistOpen && (
+        <div className="modal-backdrop" onClick={() => setTransferHistOpen(false)}>
+          <div className="modal-box" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <h3>Movimientos entre cuentas ({transfers.length})</h3>
+              <button className="icon-btn" onClick={() => setTransferHistOpen(false)}><X size={18} /></button>
+            </div>
+
+            {transfers.length === 0 ? (
+              <p className="page-sub" style={{ marginTop: 0 }}>
+                Sin transferencias internas todavía. Usa "Mover entre cuentas" cuando deposites efectivo al banco o pases de Yape a Plin.
+              </p>
+            ) : (
+              <div className="list-card" style={{ marginBottom: 0 }}>
+                {transfers.map((t) => (
+                  <div key={t.id} className="list-row" style={{ cursor: 'default' }}>
+                    <span className="set-ico" style={{ width: 32, height: 32 }}>
+                      <ArrowLeftRight size={14} />
+                    </span>
+                    <div className="row-main">
+                      <div className="row-title" style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                        <span>{t.from}</span>
+                        <ArrowRight size={13} color="var(--mut)" />
+                        <span>{t.to}</span>
+                      </div>
+                      <div className="row-sub">
+                        {formatDateTime(t.date, t.ts)} {t.note ? `· ${t.note}` : ''}
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flex: 'none' }}>
+                      <strong style={{ fontSize: 13.5, whiteSpace: 'nowrap' }}>{money(t.amount)}</strong>
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        style={{ width: 30, height: 30 }}
+                        onClick={() =>
+                          setConfirmDelete({
+                            kind: 'transfer',
+                            item: t,
+                            title: `${t.from} → ${t.to} (${money(t.amount)})`,
+                          })
+                        }
+                        aria-label="Eliminar transferencia"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Modal Detalle de Deudas por Cobrar a Clientes */}
+      {debtModalOpen && (
+        <div className="modal-backdrop" onClick={() => setDebtModalOpen(false)}>
+          <div className="modal-box" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <h3>Por cobrar a clientes</h3>
+              <button className="icon-btn" onClick={() => setDebtModalOpen(false)}><X size={18} /></button>
+            </div>
+
+            <div className="sum-hl" style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 12 }}>
+              <span>Deuda total pendiente</span>
+              <strong>{money(debtInfo.totalDebt)}</strong>
+            </div>
+
+            {debtInfo.items.length === 0 ? (
+              <p className="page-sub" style={{ margin: 0 }}>
+                ¡Todo al día! No tienes pedidos ni ventas pendientes de cobro.
+              </p>
+            ) : (
+              <div className="list-card" style={{ marginBottom: 0 }}>
+                {debtInfo.items.map((it) => (
+                  <div key={`${it.kind}-${it.id}`} className="list-row" style={{ cursor: 'default' }}>
+                    <div className="row-main">
+                      <div className="row-title">{it.customer}</div>
+                      <div className="row-sub">
+                        {it.desc} {it.date ? `· ${formatDateShort(it.date)}` : ''}
+                      </div>
+                      <div className="tag-row">
+                        <span className={`tag ${it.kind === 'order' ? 'warn' : 'bad'}`}>
+                          {it.kind === 'order' ? 'Pedido' : 'Venta por cobrar'}
+                        </span>
+                        {it.paid > 0 && <span className="tag">Pagado {money(it.paid)}</span>}
+                      </div>
+                    </div>
+                    <strong style={{ color: 'var(--bad)', fontSize: 14.5, whiteSpace: 'nowrap' }}>
+                      {money(it.remaining)}
+                    </strong>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 14 }}>
+              <button type="button" className="btn ghost sm" onClick={() => setDebtModalOpen(false)}>
+                Cerrar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Confirmación de borrado segura (para transferencias eliminadas desde el modal) */}
+      {confirmDelete && (
+        <div className="modal-backdrop" onClick={() => setConfirmDelete(null)}>
+          <div className="modal-box" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <h3 style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--bad)' }}>
+                <AlertTriangle size={18} /> Confirmar eliminación
+              </h3>
+              <button className="icon-btn" onClick={() => setConfirmDelete(null)}><X size={18} /></button>
+            </div>
+            <p style={{ fontSize: 13.5, marginTop: 0, color: 'var(--ink-soft)' }}>
+              ¿Seguro que deseas eliminar <strong>{confirmDelete.title}</strong>? Esta acción no se puede deshacer.
+            </p>
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 14 }}>
+              <button type="button" className="btn ghost sm" onClick={() => setConfirmDelete(null)}>Cancelar</button>
+              <button type="button" className="btn danger sm" onClick={executeDeleteConfirmed}>
+                <Trash2 size={14} /> Sí, eliminar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Mover dinero entre cuentas */}
       {transferOpen && (
         <div className="modal-backdrop" onClick={() => setTransferOpen(false)}>
           <div className="modal-box" onClick={(e) => e.stopPropagation()}>
@@ -448,7 +1064,6 @@ export default function Accounts() {
                 </label>
               </div>
 
-              {/* Barra informativa del saldo disponible en la cuenta origen */}
               <div
                 style={{
                   display: 'flex',

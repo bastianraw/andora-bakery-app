@@ -11,17 +11,36 @@ import {
   Edit3,
   Trash2,
   Wallet,
+  AlertTriangle,
+  MessageCircle,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { PAY_METHODS, formatDateShort, formatDateTime, initials, money, today, uid } from '../lib/helpers';
+import {
+  PAY_METHODS,
+  calcCustomerDebt,
+  formatDateShort,
+  formatDateTime,
+  getOrderPaid,
+  initials,
+  money,
+  today,
+  uid,
+} from '../lib/helpers';
 
 const normName = (s) => (s || '').trim().toLowerCase();
 
-const getOrderPaid = (o) => {
-  if (Array.isArray(o.payments) && o.payments.length > 0) {
-    return o.payments.reduce((a, p) => a + (+p.amount || 0), 0);
-  }
-  return o.sale ? +o.total || 0 : 0;
+const getPhoneActions = (rawContact) => {
+  const str = String(rawContact || '').trim();
+  if (!str || str.startsWith('@')) return null;
+  const digits = str.replace(/\D/g, '');
+  if (digits.length < 7) return null;
+  // Si es celular de Perú (9 dígitos empezando en 9), agrega automáticamente código 51 para WhatsApp
+  const waNumber = digits.length === 9 && digits.startsWith('9') ? `51${digits}` : digits;
+  const telHref = str.startsWith('+') ? `tel:+${digits}` : `tel:${digits}`;
+  return {
+    waHref: `https://wa.me/${waNumber}`,
+    telHref,
+  };
 };
 
 export default function Customers({ onBackToHub }) {
@@ -32,14 +51,22 @@ export default function Customers({ onBackToHub }) {
 
   const [editModal, setEditModal] = useState(null); // null | 'new' | customerObj
   const [form, setForm] = useState({ name: '', phone: '', frequent: true, notes: '' });
+  const [confirmDeleteCust, setConfirmDeleteCust] = useState(null);
 
-  const [payModal, setPayModal] = useState(null); // { order, remaining }
+  // Modal de abono para pedidos o ventas por cobrar
+  const [payModal, setPayModal] = useState(null); // { kind: 'order' | 'sale', item, remaining }
   const [payForm, setPayForm] = useState({ amount: '', payMethod: 'Yape', payRef: '', date: today() });
 
   const savedCustomers = state.customers || [];
   const allOrders = state.orders || [];
+  const allFin = state.fin || [];
 
-  // Unificar clientes guardados + clientes que aparecen en pedidos (sin duplicar por nombre)
+  // Ventas directas asociadas a cliente (con customerId o customerName)
+  const customerSales = allFin.filter(
+    (f) => f.type === 'in' && !f.parentSaleId && (f.customerId || f.customerName)
+  );
+
+  // Unificar clientes guardados + clientes en pedidos + clientes en ventas directas
   const map = new Map();
 
   savedCustomers.forEach((c) => {
@@ -52,43 +79,65 @@ export default function Customers({ onBackToHub }) {
       frequent: !!c.frequent,
       notes: c.notes || '',
       orders: [],
+      sales: [],
       _norm: k,
     });
   });
 
-  allOrders.forEach((o) => {
-    const k = normName(o.cust);
-    let target = o.customerId && map.get(o.customerId);
-    if (!target) {
-      target = [...map.values()].find((c) => c._norm === k && k);
+  const findOrCreateTarget = (customerId, rawName, phone = '', fallbackKey = '') => {
+    const k = normName(rawName);
+    let target = customerId && map.get(customerId);
+    if (!target && k) {
+      target = [...map.values()].find((c) => c._norm === k);
     }
     if (!target) {
-      const virtualKey = `name:${k || o.id}`;
+      const virtualKey = `name:${k || fallbackKey}`;
       target = map.get(virtualKey);
       if (!target) {
         target = {
           key: virtualKey,
           id: null,
-          name: o.cust || 'Cliente',
-          phone: o.phone || '',
+          name: rawName || 'Cliente',
+          phone: phone || '',
           frequent: false,
           notes: '',
           orders: [],
+          sales: [],
           _norm: k,
         };
         map.set(virtualKey, target);
       }
     }
-    if (!target.phone && o.phone) target.phone = o.phone;
+    if (!target.phone && phone) target.phone = phone;
+    return target;
+  };
+
+  allOrders.forEach((o) => {
+    const target = findOrCreateTarget(o.customerId, o.cust, o.phone, o.id);
     target.orders.push(o);
+  });
+
+  customerSales.forEach((s) => {
+    const target = findOrCreateTarget(s.customerId, s.customerName, '', s.id);
+    target.sales.push(s);
   });
 
   const directory = [...map.values()]
     .map((c) => {
       const ordersSorted = [...c.orders].sort((a, b) => (b.ts || 0) - (a.ts || 0));
-      const totalBought = ordersSorted.reduce((a, o) => a + (+o.total || 0), 0);
-      const totalPaid = ordersSorted.reduce((a, o) => a + getOrderPaid(o), 0);
+      const salesSorted = [...c.sales].sort((a, b) => (b.ts || 0) - (a.ts || 0));
+
+      const ordersBought = ordersSorted.reduce((a, o) => a + (+o.total || 0), 0);
+      const ordersPaid = ordersSorted.reduce((a, o) => a + getOrderPaid(o), 0);
+
+      const salesBought = salesSorted.reduce((a, s) => a + (+s.saleTotal || +s.amount || 0), 0);
+      const salesDebt = salesSorted.reduce((a, s) => a + Math.max(0, +s.remaining || 0), 0);
+      const salesPaid = Math.max(0, +(salesBought - salesDebt).toFixed(2));
+
+      const totalBought = +(ordersBought + salesBought).toFixed(2);
+      const totalPaid = +(ordersPaid + salesPaid).toFixed(2);
       const debt = Math.max(0, +(totalBought - totalPaid).toFixed(2));
+
       const payments = [];
       ordersSorted.forEach((o) => {
         if (Array.isArray(o.payments) && o.payments.length > 0) {
@@ -107,8 +156,47 @@ export default function Customers({ onBackToHub }) {
           });
         }
       });
+
+      salesSorted.forEach((s) => {
+        if ((+s.amount || 0) > 0) {
+          payments.push({
+            id: s.id,
+            date: s.date || '',
+            ts: s.ts || 0,
+            amount: +s.amount,
+            payMethod: s.payMethod || '',
+            payRef: s.payRef || '',
+            label: (+s.remaining || 0) > 0.01 ? 'Adelanto venta' : 'Venta pagada',
+            orderDesc: s.baseConcept || s.concept,
+          });
+        }
+        allFin
+          .filter((f) => f.parentSaleId === s.id)
+          .forEach((p) => {
+            payments.push({
+              id: p.id,
+              date: p.date || '',
+              ts: p.ts || 0,
+              amount: +p.amount || 0,
+              payMethod: p.payMethod || '',
+              payRef: p.payRef || '',
+              label: 'Cobro venta',
+              orderDesc: s.baseConcept || s.concept,
+            });
+          });
+      });
+
       payments.sort((a, b) => (b.ts || 0) - (a.ts || 0) || (b.date || '').localeCompare(a.date || ''));
-      return { ...c, orders: ordersSorted, totalBought, totalPaid, debt, payments };
+      return {
+        ...c,
+        orders: ordersSorted,
+        sales: salesSorted,
+        totalOps: ordersSorted.length + salesSorted.length,
+        totalBought,
+        totalPaid,
+        debt,
+        payments,
+      };
     })
     .sort((a, b) => b.debt - a.debt || (b.frequent ? 1 : 0) - (a.frequent ? 1 : 0) || a.name.localeCompare(b.name));
 
@@ -144,6 +232,9 @@ export default function Customers({ onBackToHub }) {
         orders: (prev.orders || []).map((o) =>
           !o.customerId && normName(o.cust) === oldNorm ? { ...o, customerId: newId, cust: name } : o
         ),
+        fin: (prev.fin || []).map((f) =>
+          !f.customerId && normName(f.customerName) === oldNorm ? { ...f, customerId: newId, customerName: name } : f
+        ),
       }));
       if (activeKey && editModal !== 'new') setActiveKey(newId);
       setEditModal(null);
@@ -158,6 +249,9 @@ export default function Customers({ onBackToHub }) {
         ),
         orders: (prev.orders || []).map((o) =>
           o.customerId === editModal.id ? { ...o, cust: name, phone: form.phone.trim() || o.phone } : o
+        ),
+        fin: (prev.fin || []).map((f) =>
+          f.customerId === editModal.id ? { ...f, customerName: name } : f
         ),
       }));
       setEditModal(null);
@@ -185,25 +279,29 @@ export default function Customers({ onBackToHub }) {
         orders: (prev.orders || []).map((o) =>
           !o.customerId && normName(o.cust) === c._norm ? { ...o, customerId: newId } : o
         ),
+        fin: (prev.fin || []).map((f) =>
+          !f.customerId && normName(f.customerName) === c._norm ? { ...f, customerId: newId } : f
+        ),
       }));
       setActiveKey(newId);
       showToast('Guardado como cliente frecuente');
     }
   };
 
-  const deleteCustomer = (c) => {
-    if (!c.id) return;
-    if (!confirm(`¿Eliminar a "${c.name}" del directorio? Sus pedidos pasados se conservarán.`)) return;
+  const executeDeleteCustomer = (c) => {
+    if (!c?.id) return;
     updateState((prev) => ({
       ...prev,
       customers: (prev.customers || []).filter((x) => x.id !== c.id),
       orders: (prev.orders || []).map((o) => (o.customerId === c.id ? { ...o, customerId: null } : o)),
+      fin: (prev.fin || []).map((f) => (f.customerId === c.id ? { ...f, customerId: null } : f)),
     }));
+    setConfirmDeleteCust(null);
     setActiveKey(null);
     showToast('Cliente eliminado del directorio');
   };
 
-  const openPayModal = (order) => {
+  const openOrderPayModal = (order) => {
     const paid = getOrderPaid(order);
     const remaining = Math.max(0, +((+order.total || 0) - paid).toFixed(2));
     setPayForm({
@@ -212,7 +310,18 @@ export default function Customers({ onBackToHub }) {
       payRef: '',
       date: today(),
     });
-    setPayModal({ order, remaining });
+    setPayModal({ kind: 'order', item: order, remaining, title: order.desc });
+  };
+
+  const openSalePayModal = (sale) => {
+    const remaining = Math.max(0, +sale.remaining || 0);
+    setPayForm({
+      amount: remaining > 0 ? String(remaining) : '',
+      payMethod: 'Yape',
+      payRef: '',
+      date: today(),
+    });
+    setPayModal({ kind: 'sale', item: sale, remaining, title: sale.baseConcept || sale.concept });
   };
 
   const handleRegisterPayment = (e) => {
@@ -221,65 +330,96 @@ export default function Customers({ onBackToHub }) {
     const amount = Math.max(0, +payForm.amount || 0);
     if (!(amount > 0)) return showToast('Escribe un monto válido');
 
-    const { order, remaining } = payModal;
-    const isFinal = amount >= remaining - 0.01;
-    const payId = uid();
-    const saleId = uid();
-    const label = isFinal ? 'Saldo final' : 'Abono';
+    const { kind, item, remaining } = payModal;
+    const dateVal = payForm.date || today();
 
-    const newPayment = {
-      id: payId,
-      saleId,
-      date: payForm.date || today(),
-      ts: Date.now(),
-      amount,
-      payMethod: payForm.payMethod,
-      payRef: payForm.payRef.trim(),
-      label,
-    };
+    if (kind === 'order') {
+      const isFinal = amount >= remaining - 0.01;
+      const payId = uid();
+      const saleId = uid();
+      const label = isFinal ? 'Saldo final' : 'Abono';
 
-    updateState((prev) => ({
-      ...prev,
-      fin: [
-        ...(prev.fin || []),
-        {
-          id: saleId,
-          date: payForm.date || today(),
-          ts: Date.now(),
-          type: 'in',
-          concept: `${label}: ${order.cust} — ${order.desc}`,
-          amount,
-          payMethod: payForm.payMethod,
-          payRef: payForm.payRef.trim(),
-        },
-      ],
-      orders: (prev.orders || []).map((o) => {
-        if (o.id !== order.id) return o;
-        const prevPays = Array.isArray(o.payments)
-          ? o.payments
-          : o.sale
-          ? [{ id: o.sale, date: o.due || today(), amount: +o.total || 0, label: 'Pago' }]
-          : [];
-        const nextPays = [...prevPays, newPayment];
-        const totalPaid = nextPays.reduce((a, p) => a + (+p.amount || 0), 0);
-        return {
-          ...o,
-          payments: nextPays,
-          sale: totalPaid >= (+o.total || 0) - 0.01 ? saleId : o.sale || null,
-        };
-      }),
-    }));
+      const newPayment = {
+        id: payId,
+        saleId,
+        date: dateVal,
+        ts: Date.now(),
+        amount: +amount.toFixed(2),
+        payMethod: payForm.payMethod,
+        payRef: payForm.payRef.trim(),
+        label,
+      };
 
-    setPayModal(null);
-    showToast(`Abono de ${money(amount)} registrado en Ventas`);
+      updateState((prev) => ({
+        ...prev,
+        fin: [
+          ...(prev.fin || []),
+          {
+            id: saleId,
+            date: dateVal,
+            ts: Date.now(),
+            type: 'in',
+            concept: `${label}: ${item.cust} — ${item.desc}`,
+            amount: +amount.toFixed(2),
+            payMethod: payForm.payMethod,
+            payRef: payForm.payRef.trim(),
+          },
+        ],
+        orders: (prev.orders || []).map((o) => {
+          if (o.id !== item.id) return o;
+          const prevPays = Array.isArray(o.payments)
+            ? o.payments
+            : o.sale
+            ? [{ id: o.sale, date: o.due || today(), amount: +o.total || 0, label: 'Pago' }]
+            : [];
+          const nextPays = [...prevPays, newPayment];
+          const totalPaid = nextPays.reduce((a, p) => a + (+p.amount || 0), 0);
+          return {
+            ...o,
+            payments: nextPays,
+            sale: totalPaid >= (+o.total || 0) - 0.01 ? saleId : o.sale || null,
+          };
+        }),
+      }));
+
+      setPayModal(null);
+      showToast(`Abono de ${money(amount)} registrado en Ventas`);
+    } else if (kind === 'sale') {
+      const applied = Math.min(remaining, amount);
+      const nextRem = Math.max(0, +(remaining - applied).toFixed(2));
+
+      const balanceEntry = {
+        id: uid(),
+        date: dateVal,
+        ts: Date.now(),
+        type: 'in',
+        concept: `Cobro${nextRem > 0.01 ? ' parcial' : ' final'}: ${item.baseConcept || item.concept}`,
+        amount: +amount.toFixed(2),
+        payMethod: payForm.payMethod,
+        payRef: payForm.payRef.trim(),
+        parentSaleId: item.id,
+        ...(item.customerName ? { customerName: item.customerName } : {}),
+        ...(item.customerId ? { customerId: item.customerId } : {}),
+      };
+
+      updateState((prev) => ({
+        ...prev,
+        fin: [
+          ...(prev.fin || []).map((f) => (f.id === item.id ? { ...f, remaining: nextRem } : f)),
+          balanceEntry,
+        ],
+      }));
+
+      setPayModal(null);
+      showToast(nextRem > 0.01 ? `Cobro registrado · resta ${money(nextRem)}` : 'Venta cobrada al 100%');
+    }
   };
 
   const activeCustomer = activeKey ? directory.find((c) => c.key === activeKey) : null;
 
-  // Vista detalle del cliente (Historial de compras, productos, pagos y deuda)
+  // Vista detalle del cliente
   if (activeCustomer) {
-    const unpaidOrders = activeCustomer.orders.filter((o) => (+o.total || 0) - getOrderPaid(o) > 0.01);
-
+    const phoneActions = getPhoneActions(activeCustomer.phone);
     return (
       <div>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
@@ -312,10 +452,31 @@ export default function Customers({ onBackToHub }) {
                   <Phone size={12} /> {activeCustomer.phone}
                 </span>
               )}
-              <span>{activeCustomer.orders.length} pedido(s)</span>
+              <span>{activeCustomer.totalOps} compra(s)</span>
             </div>
           </div>
         </div>
+
+        {phoneActions && (
+          <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+            <a
+              href={phoneActions.waHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn sm"
+              style={{ flex: 1, textDecoration: 'none', background: 'var(--ok)', color: '#FFFFFF' }}
+            >
+              <MessageCircle size={15} /> WhatsApp
+            </a>
+            <a
+              href={phoneActions.telHref}
+              className="btn ghost sm"
+              style={{ flex: 1, textDecoration: 'none' }}
+            >
+              <Phone size={15} /> Llamar número
+            </a>
+          </div>
+        )}
 
         {activeCustomer.notes && (
           <div className="card" style={{ padding: '10px 14px', fontSize: 13 }}>
@@ -323,7 +484,6 @@ export default function Customers({ onBackToHub }) {
           </div>
         )}
 
-        {/* Resumen financiero del cliente */}
         <div className="metrics-3">
           <div className="metric-box">
             <small>Comprado</small>
@@ -341,53 +501,94 @@ export default function Customers({ onBackToHub }) {
           </div>
         </div>
 
-        {/* Pedidos y productos */}
-        <div className="set-group-title">Compras y pedidos ({activeCustomer.orders.length})</div>
+        {/* Pedidos y ventas directas del cliente */}
+        <div className="set-group-title">Pedidos y ventas ({activeCustomer.totalOps})</div>
         <div className="list-card">
-          {activeCustomer.orders.length === 0 ? (
-            <p className="page-sub" style={{ padding: 14, margin: 0 }}>Aún no tiene pedidos registrados.</p>
+          {activeCustomer.totalOps === 0 ? (
+            <p className="page-sub" style={{ padding: 14, margin: 0 }}>Aún no tiene pedidos ni ventas registradas.</p>
           ) : (
-            activeCustomer.orders.map((o) => {
-              const paid = getOrderPaid(o);
-              const total = +o.total || 0;
-              const rem = Math.max(0, +(total - paid).toFixed(2));
-              const pct = total > 0 ? Math.min(100, (paid / total) * 100) : 100;
+            <>
+              {activeCustomer.orders.map((o) => {
+                const paid = getOrderPaid(o);
+                const total = +o.total || 0;
+                const rem = Math.max(0, +(total - paid).toFixed(2));
+                const pct = total > 0 ? Math.min(100, (paid / total) * 100) : 100;
 
-              return (
-                <div key={o.id} className="list-row" style={{ flexDirection: 'column', alignItems: 'stretch', cursor: 'default' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
-                    <div className="row-main">
-                      <div className="row-title">{o.desc}</div>
-                      <div className="row-sub">
-                        {o.due ? `Entrega: ${formatDateShort(o.due)}` : 'Sin fecha'}
-                        {o.flavor ? ` · ${o.flavor}` : ''}
+                return (
+                  <div key={`ord-${o.id}`} className="list-row" style={{ flexDirection: 'column', alignItems: 'stretch', cursor: 'default' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+                      <div className="row-main">
+                        <div className="row-title">{o.desc}</div>
+                        <div className="row-sub">
+                          Pedido · {o.due ? `Entrega: ${formatDateShort(o.due)}` : 'Sin fecha'}
+                          {o.flavor ? ` · ${o.flavor}` : ''}
+                        </div>
                       </div>
+                      <strong style={{ fontSize: 14.5 }}>{money(total)}</strong>
                     </div>
-                    <strong style={{ fontSize: 14.5 }}>{money(total)}</strong>
-                  </div>
 
-                  <div className="pay-progress">
-                    <div className="pay-progress-bar" style={{ width: `${pct}%` }} />
-                  </div>
+                    <div className="pay-progress">
+                      <div className="pay-progress-bar" style={{ width: `${pct}%` }} />
+                    </div>
 
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12 }}>
-                    <span style={{ color: 'var(--mut)' }}>
-                      Pagado: <strong style={{ color: 'var(--ok)' }}>{money(paid)}</strong>
-                      {rem > 0 && (
-                        <> · Resta: <strong style={{ color: 'var(--bad)' }}>{money(rem)}</strong></>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12 }}>
+                      <span style={{ color: 'var(--mut)' }}>
+                        Pagado: <strong style={{ color: 'var(--ok)' }}>{money(paid)}</strong>
+                        {rem > 0 && (
+                          <> · Resta: <strong style={{ color: 'var(--bad)' }}>{money(rem)}</strong></>
+                        )}
+                      </span>
+                      {rem > 0 ? (
+                        <button className="btn lime sm" style={{ minHeight: 28, padding: '0 10px', fontSize: 12 }} onClick={() => openOrderPayModal(o)}>
+                          <Wallet size={13} /> Abonar
+                        </button>
+                      ) : (
+                        <span className="tag ok">Pagado</span>
                       )}
-                    </span>
-                    {rem > 0 ? (
-                      <button className="btn lime sm" style={{ minHeight: 28, padding: '0 10px', fontSize: 12 }} onClick={() => openPayModal(o)}>
-                        <Wallet size={13} /> Abonar
-                      </button>
-                    ) : (
-                      <span className="tag ok">Pagado</span>
-                    )}
+                    </div>
                   </div>
-                </div>
-              );
-            })
+                );
+              })}
+
+              {activeCustomer.sales.map((s) => {
+                const total = +s.saleTotal || +s.amount || 0;
+                const rem = Math.max(0, +s.remaining || 0);
+                const paid = Math.max(0, +(total - rem).toFixed(2));
+                const pct = total > 0 ? Math.min(100, (paid / total) * 100) : 100;
+
+                return (
+                  <div key={`sale-${s.id}`} className="list-row" style={{ flexDirection: 'column', alignItems: 'stretch', cursor: 'default' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+                      <div className="row-main">
+                        <div className="row-title">{s.baseConcept || s.concept}</div>
+                        <div className="row-sub">Venta directa · {formatDateTime(s.date, s.ts)}</div>
+                      </div>
+                      <strong style={{ fontSize: 14.5 }}>{money(total)}</strong>
+                    </div>
+
+                    <div className="pay-progress">
+                      <div className="pay-progress-bar" style={{ width: `${pct}%` }} />
+                    </div>
+
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12 }}>
+                      <span style={{ color: 'var(--mut)' }}>
+                        Pagado: <strong style={{ color: 'var(--ok)' }}>{money(paid)}</strong>
+                        {rem > 0.01 && (
+                          <> · Resta: <strong style={{ color: 'var(--bad)' }}>{money(rem)}</strong></>
+                        )}
+                      </span>
+                      {rem > 0.01 ? (
+                        <button className="btn lime sm" style={{ minHeight: 28, padding: '0 10px', fontSize: 12 }} onClick={() => openSalePayModal(s)}>
+                          <Wallet size={13} /> Cobrar
+                        </button>
+                      ) : (
+                        <span className="tag ok">Pagado</span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </>
           )}
         </div>
 
@@ -412,26 +613,53 @@ export default function Customers({ onBackToHub }) {
         </div>
 
         {activeCustomer.id && (
-          <button className="btn danger sm full" style={{ marginTop: 6 }} onClick={() => deleteCustomer(activeCustomer)}>
+          <button
+            className="btn danger sm full"
+            style={{ marginTop: 6 }}
+            onClick={() => setConfirmDeleteCust(activeCustomer)}
+          >
             <Trash2 size={15} /> Eliminar del directorio
           </button>
         )}
 
-        {/* Modal Registrar Abono */}
+        {/* Confirmación segura para eliminar cliente */}
+        {confirmDeleteCust && (
+          <div className="modal-backdrop" onClick={() => setConfirmDeleteCust(null)}>
+            <div className="modal-box" onClick={(e) => e.stopPropagation()}>
+              <div className="modal-head">
+                <h3 style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--bad)' }}>
+                  <AlertTriangle size={18} /> Eliminar cliente
+                </h3>
+                <button className="icon-btn" onClick={() => setConfirmDeleteCust(null)}><X size={18} /></button>
+              </div>
+              <p style={{ fontSize: 13.5, marginTop: 0, color: 'var(--ink-soft)' }}>
+                ¿Seguro que deseas eliminar a <strong>{confirmDeleteCust.name}</strong> del directorio? Esta acción no se puede deshacer (sus pedidos y ventas pasadas se conservarán).
+              </p>
+              <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 14 }}>
+                <button type="button" className="btn ghost sm" onClick={() => setConfirmDeleteCust(null)}>Cancelar</button>
+                <button type="button" className="btn danger sm" onClick={() => executeDeleteCustomer(confirmDeleteCust)}>
+                  <Trash2 size={14} /> Sí, eliminar
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Modal Registrar Abono / Cobro */}
         {payModal && (
           <div className="modal-backdrop" onClick={() => setPayModal(null)}>
             <div className="modal-box" onClick={(e) => e.stopPropagation()}>
               <div className="modal-head">
-                <h3>Registrar abono</h3>
+                <h3>{payModal.kind === 'order' ? 'Registrar abono' : 'Cobrar venta'}</h3>
                 <button className="icon-btn" onClick={() => setPayModal(null)}><X size={18} /></button>
               </div>
               <p className="page-sub" style={{ marginTop: 0, marginBottom: 10 }}>
-                {payModal.order.desc} · Resta por pagar: <strong>{money(payModal.remaining)}</strong>
+                {payModal.title} · Resta por pagar: <strong>{money(payModal.remaining)}</strong>
               </p>
               <form onSubmit={handleRegisterPayment}>
                 <div className="grid-2">
                   <label className="field-label">
-                    Monto a abonar (S/)
+                    Monto a cobrar (S/)
                     <input
                       type="number"
                       step="any"
@@ -478,7 +706,7 @@ export default function Customers({ onBackToHub }) {
 
                 <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 14 }}>
                   <button type="button" className="btn ghost sm" onClick={() => setPayModal(null)}>Cancelar</button>
-                  <button type="submit" className="btn sm"><Check size={15} /> Guardar abono</button>
+                  <button type="submit" className="btn sm"><Check size={15} /> Guardar pago</button>
                 </div>
               </form>
             </div>
@@ -528,7 +756,8 @@ export default function Customers({ onBackToHub }) {
 
   // Vista principal del directorio de clientes y deudores
   const debtorsCount = directory.filter((c) => c.debt > 0.01).length;
-  const totalDebtAll = directory.reduce((a, c) => a + c.debt, 0);
+  const globalDebt = calcCustomerDebt(state);
+  const unnamedDebt = Math.max(0, +(globalDebt.totalDebt - directory.reduce((a, c) => a + c.debt, 0)).toFixed(2));
   const freqCount = directory.filter((c) => c.frequent).length;
 
   const filtered = directory.filter((c) => {
@@ -542,7 +771,7 @@ export default function Customers({ onBackToHub }) {
     <div>
       {onBackToHub && (
         <button className="back-btn" onClick={onBackToHub}>
-          <ChevronLeft size={15} /> Gestión
+          <ChevronLeft size={15} /> Finanzas
         </button>
       )}
 
@@ -556,10 +785,13 @@ export default function Customers({ onBackToHub }) {
         </button>
       </div>
 
-      {totalDebtAll > 0 && (
+      {globalDebt.totalDebt > 0.01 && (
         <div className="hero-dark-card" style={{ padding: '12px 15px' }}>
-          <span style={{ fontSize: 12, opacity: 0.72 }}>Total por cobrar ({debtorsCount} {debtorsCount === 1 ? 'deudor' : 'deudores'})</span>
-          <div className="hero-big-num" style={{ fontSize: 26 }}>{money(totalDebtAll)}</div>
+          <span style={{ fontSize: 12, opacity: 0.72 }}>
+            Total por cobrar ({debtorsCount} {debtorsCount === 1 ? 'deudor' : 'deudores'}
+            {unnamedDebt > 0.01 ? ` · incl. ${money(unnamedDebt)} en ventas sin cliente` : ''})
+          </span>
+          <div className="hero-big-num" style={{ fontSize: 26 }}>{money(globalDebt.totalDebt)}</div>
         </div>
       )}
 
@@ -600,7 +832,7 @@ export default function Customers({ onBackToHub }) {
                   {c.frequent && <Star size={12} fill="var(--ink)" color="var(--ink)" />}
                 </div>
                 <div className="row-sub">
-                  {c.orders.length} {c.orders.length === 1 ? 'pedido' : 'pedidos'} · Comprado: {money(c.totalBought)}
+                  {c.totalOps} {c.totalOps === 1 ? 'compra' : 'compras'} · Comprado: {money(c.totalBought)}
                 </div>
               </div>
               <div style={{ textAlign: 'right', flex: 'none', display: 'flex', alignItems: 'center', gap: 6 }}>

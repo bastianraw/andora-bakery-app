@@ -12,6 +12,9 @@ import {
   Clock,
   Tag,
   Layers,
+  GripVertical,
+  AlertTriangle,
+  X,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { calcRecipe, formatQty, initials, money, recipeCategory } from '../lib/helpers';
@@ -36,6 +39,8 @@ export default function Recipes({
 
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState([]);
+  const [draggingId, setDraggingId] = useState(null);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
 
   useEffect(() => {
     if (initialRecipeId) {
@@ -54,12 +59,14 @@ export default function Recipes({
     }
   }, [autoNew]);
 
-  const deleteRecipes = (ids) => {
+  const executeDeleteRecipes = () => {
+    const ids = [...selectedIds];
     const idSet = new Set(ids);
     updateState((prev) => ({
       ...prev,
       recipes: prev.recipes.filter((r) => !idSet.has(r.id)),
     }));
+    setConfirmDeleteOpen(false);
     setSelectedIds([]);
     setSelectMode(false);
     if (activeId && idSet.has(activeId)) setActiveId(null);
@@ -68,6 +75,48 @@ export default function Recipes({
 
   const toggleSelect = (id) => {
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  // Reordenamiento táctil y con mouse (Pointer Events compatibles con iPhone, Android y PC)
+  const moveRecipeToTarget = (fromId, toId) => {
+    if (!fromId || !toId || fromId === toId) return;
+    updateState((prev) => {
+      const list = [...(prev.recipes || [])];
+      const fromIdx = list.findIndex((r) => r.id === fromId);
+      const toIdx = list.findIndex((r) => r.id === toId);
+      if (fromIdx < 0 || toIdx < 0 || fromIdx === toIdx) return prev;
+      const [moved] = list.splice(fromIdx, 1);
+      list.splice(toIdx, 0, moved);
+      return { ...prev, recipes: list };
+    });
+  };
+
+  const handleGripPointerDown = (e, recipeId) => {
+    e.stopPropagation();
+    e.preventDefault();
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {}
+    setDraggingId(recipeId);
+  };
+
+  const handleGripPointerMove = (e) => {
+    if (!draggingId) return;
+    e.preventDefault();
+    const el = document.elementFromPoint(e.clientX, e.clientY);
+    const row = el?.closest?.('[data-recipe-id]');
+    const targetId = row?.getAttribute?.('data-recipe-id');
+    if (targetId && targetId !== draggingId) {
+      moveRecipeToTarget(draggingId, targetId);
+    }
+  };
+
+  const handleGripPointerEnd = (e) => {
+    if (!draggingId) return;
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {}
+    setDraggingId(null);
   };
 
   const activeRecipe = activeId ? state.recipes.find((r) => r.id === activeId) : null;
@@ -239,6 +288,7 @@ export default function Recipes({
             onClick={() => {
               setSelectMode(!selectMode);
               setSelectedIds([]);
+              setDraggingId(null);
             }}
           >
             {selectMode ? 'Listo' : 'Seleccionar'}
@@ -250,6 +300,25 @@ export default function Recipes({
           )}
         </div>
       </div>
+
+      {selectMode && (
+        <div
+          style={{
+            background: 'var(--field)',
+            color: 'var(--ink-soft)',
+            borderRadius: 11,
+            padding: '8px 12px',
+            fontSize: 12.5,
+            marginBottom: 10,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+          }}
+        >
+          <GripVertical size={15} color="var(--ink)" />
+          <span>Toca para seleccionar o mantén presionado <strong>⋮⋮</strong> para arrastrar y ordenar.</span>
+        </div>
+      )}
 
       <div className="search-box">
         <Search size={18} />
@@ -272,18 +341,36 @@ export default function Recipes({
         ))}
       </div>
 
-      <div className="list-card responsive-cards">
+      <div className={selectMode ? 'list-card' : 'list-card responsive-cards'}>
         {filtered.length === 0 ? (
           <p className="page-sub" style={{ padding: 16, margin: 0 }}>No hay recetas con ese filtro.</p>
         ) : (
           filtered.map((r) => {
             const c = calcRecipe(r, state.ings);
             const isSel = selectedIds.includes(r.id);
+            const isDragging = draggingId === r.id;
+
             return (
-              <button
+              <div
                 key={r.id}
+                data-recipe-id={r.id}
                 className="list-row"
+                role="button"
+                tabIndex={0}
                 onClick={() => (selectMode ? toggleSelect(r.id) : (setMul(1), setActiveId(r.id)))}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    selectMode ? toggleSelect(r.id) : (setMul(1), setActiveId(r.id));
+                  }
+                }}
+                style={{
+                  background: isDragging ? 'var(--field)' : undefined,
+                  opacity: isDragging ? 0.92 : 1,
+                  boxShadow: isDragging ? '0 8px 20px rgba(24, 54, 28, 0.14)' : undefined,
+                  position: isDragging ? 'relative' : undefined,
+                  zIndex: isDragging ? 5 : undefined,
+                  userSelect: selectMode ? 'none' : undefined,
+                }}
               >
                 {selectMode && (
                   <span style={{ color: isSel ? 'var(--ink)' : 'var(--mut)', flex: 'none' }}>
@@ -302,13 +389,39 @@ export default function Recipes({
                   </div>
                 </div>
                 <div style={{ textAlign: 'right', flex: 'none', display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <div>
-                    <div style={{ fontWeight: 600, fontSize: 14.5 }}>{money(c.priceUnit)}</div>
-                    <div style={{ fontSize: 11.5, color: 'var(--mut)' }}>Margen {c.marginPct.toFixed(0)}%</div>
-                  </div>
-                  {!selectMode && <ChevronRight size={18} color="var(--mut)" />}
+                  {!selectMode ? (
+                    <>
+                      <div>
+                        <div style={{ fontWeight: 600, fontSize: 14.5 }}>{money(c.priceUnit)}</div>
+                        <div style={{ fontSize: 11.5, color: 'var(--mut)' }}>Margen {c.marginPct.toFixed(0)}%</div>
+                      </div>
+                      <ChevronRight size={18} color="var(--mut)" />
+                    </>
+                  ) : (
+                    <span
+                      onPointerDown={(e) => handleGripPointerDown(e, r.id)}
+                      onPointerMove={handleGripPointerMove}
+                      onPointerUp={handleGripPointerEnd}
+                      onPointerCancel={handleGripPointerEnd}
+                      onClick={(e) => e.stopPropagation()}
+                      style={{
+                        touchAction: 'none',
+                        cursor: isDragging ? 'grabbing' : 'grab',
+                        padding: '8px 6px',
+                        display: 'grid',
+                        placeItems: 'center',
+                        color: isDragging ? 'var(--ink)' : 'var(--mut)',
+                        borderRadius: 8,
+                        background: 'var(--field)',
+                      }}
+                      title="Arrastrar para ordenar"
+                      aria-label="Arrastrar para ordenar receta"
+                    >
+                      <GripVertical size={18} />
+                    </span>
+                  )}
                 </div>
-              </button>
+              </div>
             );
           })
         )}
@@ -317,9 +430,32 @@ export default function Recipes({
       {selectMode && selectedIds.length > 0 && (
         <div className="sticky-bar" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
           <strong>{selectedIds.length} seleccionada(s)</strong>
-          <button className="btn danger sm" onClick={() => deleteRecipes(selectedIds)}>
+          <button className="btn danger sm" onClick={() => setConfirmDeleteOpen(true)}>
             <Trash2 size={15} /> Eliminar ({selectedIds.length})
           </button>
+        </div>
+      )}
+
+      {/* Confirmación segura antes de borrar recetas */}
+      {confirmDeleteOpen && (
+        <div className="modal-backdrop" onClick={() => setConfirmDeleteOpen(false)}>
+          <div className="modal-box" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <h3 style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--bad)' }}>
+                <AlertTriangle size={18} /> Eliminar {selectedIds.length === 1 ? 'receta' : `${selectedIds.length} recetas`}
+              </h3>
+              <button className="icon-btn" onClick={() => setConfirmDeleteOpen(false)}><X size={18} /></button>
+            </div>
+            <p style={{ fontSize: 13.5, marginTop: 0, color: 'var(--ink-soft)' }}>
+              ¿Seguro que deseas eliminar {selectedIds.length === 1 ? 'esta receta' : `estas ${selectedIds.length} recetas`} permanentemente? Esta acción no se puede deshacer.
+            </p>
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 14 }}>
+              <button type="button" className="btn ghost sm" onClick={() => setConfirmDeleteOpen(false)}>Cancelar</button>
+              <button type="button" className="btn danger sm" onClick={executeDeleteRecipes}>
+                <Trash2 size={14} /> Sí, eliminar
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

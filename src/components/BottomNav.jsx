@@ -1,19 +1,35 @@
 import { useState } from 'react';
-import { Home, ChefHat, Receipt, Settings, Plus, BookOpen, Wallet, ClipboardCheck } from 'lucide-react';
+import {
+  Home,
+  ChefHat,
+  Package,
+  Wallet,
+  Plus,
+  BookOpen,
+  ShoppingBag,
+  ClipboardCheck,
+  Receipt,
+} from 'lucide-react';
 
 const QUICK_ACTIONS = [
-  { id: 'recipe', label: 'Nueva receta', icon: BookOpen },
-  { id: 'expense', label: 'Registrar gasto', icon: Wallet },
-  { id: 'sale', label: 'Registrar venta', icon: Receipt },
-  { id: 'prod', label: 'Registrar producción', icon: ClipboardCheck },
+  { id: 'recipe', label: 'Recetas', Icon: BookOpen },
+  { id: 'order', label: 'Registrar pedido', Icon: ShoppingBag },
+  { id: 'expense', label: 'Registrar gasto', Icon: Wallet },
+  { id: 'sale', label: 'Registrar venta', Icon: Receipt },
+  { id: 'prod', label: 'Registrar producción', Icon: ClipboardCheck },
 ];
 
 export default function BottomNav({ tab, setTab, onQuickAction }) {
   const [open, setOpen] = useState(false);
 
-  const handleQuick = (action) => {
+  const handleSelectTab = (next) => {
     setOpen(false);
-    onQuickAction(action);
+    setTab(next);
+  };
+
+  const handleAction = (actionId) => {
+    setOpen(false);
+    onQuickAction?.(actionId);
   };
 
   return (
@@ -21,19 +37,19 @@ export default function BottomNav({ tab, setTab, onQuickAction }) {
       {open && <div className="scrim" onClick={() => setOpen(false)} />}
 
       {open && (
-        <div className="plus-stack">
+        <div className="plus-stack" role="menu" aria-label="Acciones rápidas">
           {QUICK_ACTIONS.map((item, idx) => {
-            const Icon = item.icon;
-            const delay = (QUICK_ACTIONS.length - 1 - idx) * 45;
+            const Icon = item.Icon;
             return (
               <button
                 key={item.id}
+                type="button"
                 className="plus-pill"
-                style={{ animationDelay: `${delay}ms` }}
-                onClick={() => handleQuick(item.id)}
+                style={{ animationDelay: `${(QUICK_ACTIONS.length - 1 - idx) * 28}ms` }}
+                onClick={() => handleAction(item.id)}
               >
                 <span className="plus-pill-icon">
-                  <Icon size={18} />
+                  <Icon size={20} strokeWidth={1.9} />
                 </span>
                 <span>{item.label}</span>
               </button>
@@ -42,31 +58,57 @@ export default function BottomNav({ tab, setTab, onQuickAction }) {
         </div>
       )}
 
-      <div className="nav-wrap">
+      <nav className="nav-wrap" aria-label="Navegación principal">
         <div className="nav-bar">
-          <button className={`nav-btn ${tab === 'home' ? 'on' : ''}`} onClick={() => setTab('home')}>
-            <Home size={20} /> Inicio
+          <button
+            type="button"
+            className={`nav-btn ${tab === 'home' ? 'on' : ''}`}
+            onClick={() => handleSelectTab('home')}
+          >
+            <Home size={20} strokeWidth={1.85} />
+            <span>Inicio</span>
           </button>
-          <button className={`nav-btn ${tab === 'kitchen' ? 'on' : ''}`} onClick={() => setTab('kitchen')}>
-            <ChefHat size={20} /> Cocina
+
+          <button
+            type="button"
+            className={`nav-btn ${tab === 'kitchen' ? 'on' : ''}`}
+            onClick={() => handleSelectTab('kitchen')}
+          >
+            <ChefHat size={20} strokeWidth={1.85} />
+            <span>Cocina</span>
           </button>
-          <span />
-          <button className={`nav-btn ${tab === 'ops' ? 'on' : ''}`} onClick={() => setTab('ops')}>
-            <Receipt size={20} /> Gestión
+
+          <div aria-hidden="true" />
+
+          <button
+            type="button"
+            className={`nav-btn ${tab === 'stock' ? 'on' : ''}`}
+            onClick={() => handleSelectTab('stock')}
+          >
+            <Package size={20} strokeWidth={1.85} />
+            <span>Almacén</span>
           </button>
-          <button className={`nav-btn ${tab === 'settings' ? 'on' : ''}`} onClick={() => setTab('settings')}>
-            <Settings size={20} /> Ajustes
+
+          <button
+            type="button"
+            className={`nav-btn ${tab === 'fin' ? 'on' : ''}`}
+            onClick={() => handleSelectTab('fin')}
+          >
+            <Wallet size={20} strokeWidth={1.85} />
+            <span>Finanzas</span>
           </button>
         </div>
 
         <button
+          type="button"
           className={`fab ${open ? 'open' : ''}`}
-          onClick={() => setOpen(!open)}
-          aria-label="Acciones rápidas"
+          onClick={() => setOpen((v) => !v)}
+          aria-label={open ? 'Cerrar acciones rápidas' : 'Abrir acciones rápidas'}
+          aria-expanded={open}
         >
-          <Plus size={26} />
+          <Plus size={25} strokeWidth={2.2} />
         </button>
-      </div>
+      </nav>
     </>
   );
 }

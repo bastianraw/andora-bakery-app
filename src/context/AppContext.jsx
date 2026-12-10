@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { supabase } from '../lib/supabase';
+import { calcRecipe, formatDateShort, formatQty, today, uid } from '../lib/helpers';
 
 const STORAGE_KEY = 'andora_v1';
 
@@ -10,6 +11,7 @@ const DEFAULT_STATE = {
   fin: [],
   orders: [],
   customers: [],
+  transfers: [],
   shoppingList: [],
   caja: { asignado: 0, disponible: 0 },
   capital: 0,
@@ -17,6 +19,88 @@ const DEFAULT_STATE = {
 };
 
 const AppContext = createContext(null);
+
+/**
+ * Revisa ingredientes y productos terminados cuya fecha de vencimiento ya pasó (exp < hoy).
+ * Si encuentra vencidos con stock > 0, los descuenta a 0, limpia exp y los registra automáticamente en Mermas.
+ */
+function sweepExpiredToLosses(currentState) {
+  if (!currentState) return { nextState: currentState, count: 0 };
+  const todayStr = today();
+  const nowTs = Date.now();
+  const newLosses = [];
+  let changed = false;
+
+  const nextIngs = (currentState.ings || []).map((item) => {
+    const qty = +item.stock || 0;
+    if (qty > 0 && item.exp && String(item.exp).slice(0, 10) < todayStr) {
+      changed = true;
+      const lossAmt = +(qty * (+item.price || 0)).toFixed(2);
+      newLosses.push({
+        id: uid(),
+        date: todayStr,
+        ts: nowTs,
+        type: 'loss',
+        auto: true,
+        concept: `Merma automática: ${item.name} (${formatQty(qty, item.unit)} · Venció ${formatDateShort(item.exp)})`,
+        amount: lossAmt,
+        ls: {
+          k: 'i',
+          id: item.id,
+          name: item.name,
+          q: qty,
+          unit: item.unit || 'un',
+          r: 'Vencido',
+          note: `Paso automático a merma (venció ${item.exp})`,
+        },
+      });
+      return { ...item, stock: 0, exp: '' };
+    }
+    return item;
+  });
+
+  const nextRecipes = (currentState.recipes || []).map((rec) => {
+    const qty = +rec.pt || 0;
+    if (qty > 0 && rec.exp && String(rec.exp).slice(0, 10) < todayStr) {
+      changed = true;
+      const c = calcRecipe(rec, currentState.ings || []);
+      const unit = rec.mode === 'mold' ? 'molde(s)' : 'un';
+      const lossAmt = +(qty * (c.costUnit || 0)).toFixed(2);
+      newLosses.push({
+        id: uid(),
+        date: todayStr,
+        ts: nowTs,
+        type: 'loss',
+        auto: true,
+        concept: `Merma automática: ${rec.name} (${formatQty(qty, unit)} · Venció ${formatDateShort(rec.exp)})`,
+        amount: lossAmt,
+        ls: {
+          k: 'p',
+          id: rec.id,
+          name: rec.name,
+          q: qty,
+          unit,
+          r: 'Vencido',
+          note: `Paso automático a merma (venció ${rec.exp})`,
+        },
+      });
+      return { ...rec, pt: 0, exp: '' };
+    }
+    return rec;
+  });
+
+  if (!changed) return { nextState: currentState, count: 0 };
+
+  return {
+    nextState: {
+      ...currentState,
+      ings: nextIngs,
+      recipes: nextRecipes,
+      fin: [...(currentState.fin || []), ...newLosses],
+    },
+    count: newLosses.length,
+  };
+}
 
 export function AppProvider({ children }) {
   const [state, setState] = useState(() => {
@@ -33,25 +117,12 @@ export function AppProvider({ children }) {
   const [syncStatus, setSyncStatus] = useState('local');
   const [toastMsg, setToastMsg] = useState('');
   const syncTimer = useRef(null);
+  const toastTimer = useRef(null);
 
   const showToast = (msg) => {
     setToastMsg(msg);
-    setTimeout(() => setToastMsg(''), 2400);
-  };
-
-  const updateState = (updater) => {
-    setState((prev) => {
-      const next = typeof updater === 'function' ? updater(prev) : updater;
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-      } catch {}
-      if (user) {
-        setSyncStatus('syncing');
-        clearTimeout(syncTimer.current);
-        syncTimer.current = setTimeout(() => pushCloud(user, next), 500);
-      }
-      return next;
-    });
+    clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToastMsg(''), 2800);
   };
 
   const pushCloud = async (activeUser, dataToSave) => {
@@ -71,6 +142,21 @@ export function AppProvider({ children }) {
     }
   };
 
+  const updateState = (updater) => {
+    setState((prev) => {
+      const next = typeof updater === 'function' ? updater(prev) : updater;
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      } catch {}
+      if (user) {
+        setSyncStatus('syncing');
+        clearTimeout(syncTimer.current);
+        syncTimer.current = setTimeout(() => pushCloud(user, next), 500);
+      }
+      return next;
+    });
+  };
+
   const pullCloud = async (activeUser) => {
     if (!activeUser) return;
     setSyncStatus('syncing');
@@ -87,17 +173,45 @@ export function AppProvider({ children }) {
       }
       if (data?.app_state?.ings) {
         const merged = { ...DEFAULT_STATE, ...data.app_state };
-        setState(merged);
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
-        setSyncStatus('synced');
-        showToast('Datos sincronizados desde la nube');
+        const { nextState, count } = sweepExpiredToLosses(merged);
+        setState(nextState);
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(nextState));
+        } catch {}
+        if (count > 0) {
+          await pushCloud(activeUser, nextState);
+          showToast(`${count} vencido(s) pasaron automáticamente a Mermas`);
+        } else {
+          setSyncStatus('synced');
+          showToast('Datos sincronizados desde la nube');
+        }
       } else {
-        await pushCloud(activeUser, state);
+        const { nextState, count } = sweepExpiredToLosses(state);
+        if (count > 0) {
+          setState(nextState);
+          try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(nextState));
+          } catch {}
+          showToast(`${count} vencido(s) pasaron automáticamente a Mermas`);
+        }
+        await pushCloud(activeUser, nextState);
       }
     } catch {
       setSyncStatus('offline');
     }
   };
+
+  // Barrido inicial local al abrir la app (por si está sin conexión o en modo local)
+  useEffect(() => {
+    const { nextState, count } = sweepExpiredToLosses(state);
+    if (count > 0) {
+      setState(nextState);
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(nextState));
+      } catch {}
+      showToast(`${count} vencido(s) pasaron automáticamente a Mermas`);
+    }
+  }, []);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
@@ -136,8 +250,14 @@ export function AppProvider({ children }) {
         if (!Array.isArray(parsed.ings) || !Array.isArray(parsed.recipes)) {
           return showToast('El archivo no es un respaldo válido');
         }
-        updateState({ ...DEFAULT_STATE, ...parsed });
-        showToast('Respaldo restaurado correctamente');
+        const merged = { ...DEFAULT_STATE, ...parsed };
+        const { nextState, count } = sweepExpiredToLosses(merged);
+        updateState(nextState);
+        showToast(
+          count > 0
+            ? `Respaldo restaurado (${count} vencido(s) pasaron a Mermas)`
+            : 'Respaldo restaurado correctamente'
+        );
       } catch {
         showToast('Error al leer el archivo JSON');
       }

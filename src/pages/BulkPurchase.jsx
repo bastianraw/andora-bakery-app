@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Plus, X, Check, ShoppingCart, AlertTriangle } from 'lucide-react';
+import { Plus, X, Check, ShoppingCart, AlertTriangle, Clock } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import {
   PAY_METHODS,
@@ -25,7 +25,7 @@ export default function BulkPurchase({ onDone }) {
 
   // Modal para agregar un producto nuevo que aún no existe en inventario
   const [newOpen, setNewOpen] = useState(false);
-  const [newForm, setNewForm] = useState({ name: '', kind: 'ing', unit: 'g', qty: '', pricePerUnit: '' });
+  const [newForm, setNewForm] = useState({ name: '', kind: 'ing', unit: 'g', qty: '', pricePerUnit: '', exp: '' });
 
   const addExisting = (itemId) => {
     if (!itemId) return;
@@ -43,6 +43,7 @@ export default function BulkPurchase({ onDone }) {
         unit: item.unit || 'un',
         qty: '',
         pricePerUnit: String(+((item.price || 0) * u.priceFactor).toFixed(4)),
+        exp: item.exp || '',
       },
     ]);
   };
@@ -52,18 +53,20 @@ export default function BulkPurchase({ onDone }) {
     if (!shop.length) return showToast('Tu Lista de compras está vacía');
     const added = [];
     shop.forEach((s) => {
-      if (s.itemId && rows.some((r) => r.itemId === s.itemId)) return;
-      const existing = s.itemId ? state.ings.find((i) => i.id === s.itemId) : null;
+      const matchId = s.itemId || s.ingId;
+      if (matchId && rows.some((r) => r.itemId === matchId)) return;
+      const existing = matchId ? state.ings.find((i) => i.id === matchId) : null;
       const u = UNIT_INFO[s.unit || 'un'] || UNIT_INFO.un;
       added.push({
         rowId: uid(),
         fromShopId: s.id,
         itemId: existing ? existing.id : null,
         name: s.name,
-        kind: s.kind || 'ing',
-        unit: s.unit || 'un',
+        kind: s.kind || existing?.kind || 'ing',
+        unit: s.unit || existing?.unit || 'un',
         qty: String(s.qty || ''),
         pricePerUnit: existing ? String(+((existing.price || 0) * u.priceFactor).toFixed(4)) : '0',
+        exp: existing?.exp || '',
       });
     });
     if (!added.length) return showToast('Esos ítems ya están cargados');
@@ -85,9 +88,10 @@ export default function BulkPurchase({ onDone }) {
         unit: newForm.unit,
         qty: newForm.qty || '',
         pricePerUnit: newForm.pricePerUnit || '0',
+        exp: newForm.exp || '',
       },
     ]);
-    setNewForm({ name: '', kind: 'ing', unit: 'g', qty: '', pricePerUnit: '' });
+    setNewForm({ name: '', kind: 'ing', unit: 'g', qty: '', pricePerUnit: '', exp: '' });
     setNewOpen(false);
   };
 
@@ -131,6 +135,7 @@ export default function BulkPurchase({ onDone }) {
         if (existing) {
           existing.stock = +((existing.stock || 0) + qty).toFixed(2);
           if (unitPrice > 0) existing.price = unitPrice;
+          if (r.exp) existing.exp = r.exp;
         } else {
           nextIngs.push({
             id: 'i' + uid(),
@@ -140,6 +145,7 @@ export default function BulkPurchase({ onDone }) {
             price: unitPrice,
             stock: qty,
             min: 0,
+            exp: r.exp || '',
           });
         }
       });
@@ -203,9 +209,9 @@ export default function BulkPurchase({ onDone }) {
 
   return (
     <div>
-      <h1 className="page-title">Compra en lote</h1>
+      <h1 className="page-title long">Compra en lote</h1>
       <p className="page-sub">
-        Llena tu inventario de una sola vez con cantidades, precio por kg/L/un y un solo gasto.
+        Llena tu inventario de una sola vez con cantidades, vencimiento opcional y un solo gasto.
       </p>
 
       {/* Controles para agregar ítems */}
@@ -244,46 +250,72 @@ export default function BulkPurchase({ onDone }) {
             const u = UNIT_INFO[r.unit] || UNIT_INFO.un;
             const sub = rowSubtotal(r);
             return (
-              <div key={r.rowId} className="editor-line">
-                <div className="el-nm">
-                  <div style={{ fontWeight: 600, fontSize: 13.5, color: 'var(--ink)' }}>{r.name}</div>
-                  {!r.itemId && <span className="tag warn">Nuevo</span>}
+              <div key={r.rowId} style={{ padding: '8px 0', borderBottom: '1px solid var(--line)' }}>
+                <div className="editor-line" style={{ padding: 0, borderBottom: 0 }}>
+                  <div className="el-nm">
+                    <div style={{ fontWeight: 600, fontSize: 13.5, color: 'var(--ink)' }}>{r.name}</div>
+                    {!r.itemId && <span className="tag warn">Nuevo</span>}
+                  </div>
+                  <div className="input-unit el-qty">
+                    <input
+                      type="number"
+                      step="any"
+                      min="0"
+                      placeholder="Cant."
+                      value={r.qty}
+                      onChange={(e) => updateRow(r.rowId, 'qty', e.target.value)}
+                    />
+                    <span className="u-suf">{r.unit}</span>
+                  </div>
+                  <div className="input-unit has-prefix el-prc">
+                    <span className="u-pre">S/</span>
+                    <input
+                      type="number"
+                      step="any"
+                      min="0"
+                      placeholder="Precio"
+                      value={r.pricePerUnit}
+                      onChange={(e) => updateRow(r.rowId, 'pricePerUnit', e.target.value)}
+                    />
+                    <span className="u-suf">/{u.priceUnit}</span>
+                  </div>
+                  <div className="el-act" style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                    <span className="el-sub" style={{ fontWeight: 600, fontSize: 13, color: 'var(--ink)' }}>
+                      {money(sub)}
+                    </span>
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      style={{ width: 28, height: 28 }}
+                      onClick={() => removeRow(r.rowId)}
+                    >
+                      <X size={13} />
+                    </button>
+                  </div>
                 </div>
-                <div className="input-unit el-qty">
-                  <input
-                    type="number"
-                    step="any"
-                    min="0"
-                    placeholder="Cant."
-                    value={r.qty}
-                    onChange={(e) => updateRow(r.rowId, 'qty', e.target.value)}
-                  />
-                  <span className="u-suf">{r.unit}</span>
-                </div>
-                <div className="input-unit has-prefix el-prc">
-                  <span className="u-pre">S/</span>
-                  <input
-                    type="number"
-                    step="any"
-                    min="0"
-                    placeholder="Precio"
-                    value={r.pricePerUnit}
-                    onChange={(e) => updateRow(r.rowId, 'pricePerUnit', e.target.value)}
-                  />
-                  <span className="u-suf">/{u.priceUnit}</span>
-                </div>
-                <div className="el-act" style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-                  <span className="el-sub" style={{ fontWeight: 600, fontSize: 13, color: 'var(--ink)' }}>
-                    {money(sub)}
+
+                {/* Vencimiento opcional para el insumo comprado */}
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 6 }}>
+                  <span style={{ fontSize: 11.5, color: 'var(--mut)', display: 'inline-flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap' }}>
+                    <Clock size={12} /> Vence (opc.):
                   </span>
-                  <button
-                    type="button"
-                    className="icon-btn"
-                    style={{ width: 28, height: 28 }}
-                    onClick={() => removeRow(r.rowId)}
-                  >
-                    <X size={13} />
-                  </button>
+                  <input
+                    type="date"
+                    value={r.exp || ''}
+                    onChange={(e) => updateRow(r.rowId, 'exp', e.target.value)}
+                    style={{ maxWidth: 185, height: 34, minHeight: 34, padding: '4px 8px' }}
+                  />
+                  {r.exp && (
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      style={{ width: 24, height: 24 }}
+                      onClick={() => updateRow(r.rowId, 'exp', '')}
+                      title="Quitar fecha"
+                    >
+                      <X size={12} />
+                    </button>
+                  )}
                 </div>
               </div>
             );
@@ -421,6 +453,14 @@ export default function BulkPurchase({ onDone }) {
                   />
                 </label>
               </div>
+              <label className="field-label">
+                Fecha de vencimiento (opcional)
+                <input
+                  type="date"
+                  value={newForm.exp}
+                  onChange={(e) => setNewForm({ ...newForm, exp: e.target.value })}
+                />
+              </label>
               <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 14 }}>
                 <button type="button" className="btn ghost sm" onClick={() => setNewOpen(false)}>Cancelar</button>
                 <button type="submit" className="btn sm"><Check size={15} /> Agregar</button>

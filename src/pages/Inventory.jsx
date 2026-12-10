@@ -13,12 +13,14 @@ import {
   ShoppingCart,
   PackagePlus,
   Check,
+  Clock,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import {
   PAY_METHODS,
   UNIT_INFO,
   calcCajaImpact,
+  formatDateShort,
   formatQty,
   money,
   recipesUsingItem,
@@ -26,6 +28,21 @@ import {
   today,
   uid,
 } from '../lib/helpers';
+
+const addDays = (dateStr, days) => {
+  const [y, m, d] = (dateStr || today()).split('-').map(Number);
+  const dt = new Date(y, (m || 1) - 1, (d || 1) + days);
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+};
+
+const getExpBadge = (expStr) => {
+  if (!expStr) return null;
+  const t = today();
+  if (expStr < t) return { tone: 'bad', label: `Venció ${formatDateShort(expStr)}` };
+  if (expStr === t) return { tone: 'warn', label: `Vence hoy (${formatDateShort(expStr)})` };
+  if (expStr <= addDays(t, 3)) return { tone: 'warn', label: `Vence ${formatDateShort(expStr)}` };
+  return { tone: '', label: `Vence ${formatDateShort(expStr)}` };
+};
 
 export default function Inventory({ onOpenBulk }) {
   const { state, updateState, showToast } = useApp();
@@ -48,6 +65,7 @@ export default function Inventory({ onOpenBulk }) {
     stock: '0',
     min: '0',
     pricePerUnit: '0',
+    exp: '',
     registerExpense: true,
     initialCost: '',
     payMethod: 'Yape',
@@ -56,6 +74,7 @@ export default function Inventory({ onOpenBulk }) {
   const [buyForm, setBuyForm] = useState({
     qty: '',
     totalPay: '',
+    exp: '',
     registerExpense: true,
     updatePrice: true,
     payMethod: 'Yape',
@@ -70,6 +89,7 @@ export default function Inventory({ onOpenBulk }) {
       stock: '0',
       min: '0',
       pricePerUnit: '0',
+      exp: '',
       registerExpense: true,
       initialCost: '',
       payMethod: 'Yape',
@@ -86,6 +106,7 @@ export default function Inventory({ onOpenBulk }) {
       stock: String(Math.round((item.stock || 0) * 100) / 100),
       min: String(Math.round((item.min || 0) * 100) / 100),
       pricePerUnit: String(+((item.price || 0) * u.priceFactor).toFixed(4)),
+      exp: item.exp || '',
       registerExpense: false,
       initialCost: '',
       payMethod: 'Yape',
@@ -98,6 +119,7 @@ export default function Inventory({ onOpenBulk }) {
     setBuyForm({
       qty: '',
       totalPay: '',
+      exp: item.exp || '',
       registerExpense: true,
       updatePrice: true,
       payMethod: 'Yape',
@@ -150,9 +172,10 @@ export default function Inventory({ onOpenBulk }) {
     const price = Math.max(0, +form.pricePerUnit || 0) / u.priceFactor;
     const stock = Math.max(0, +form.stock || 0);
     const min = Math.max(0, +form.min || 0);
+    const exp = form.exp || '';
 
     if (editing === 'new') {
-      const newItem = { id: 'i' + uid(), name, kind: form.kind, unit: form.unit, price, stock, min };
+      const newItem = { id: 'i' + uid(), name, kind: form.kind, unit: form.unit, price, stock, min, exp };
       const estCost = +(stock * price).toFixed(2);
       const expenseAmount =
         stock > 0 && form.registerExpense
@@ -179,7 +202,7 @@ export default function Inventory({ onOpenBulk }) {
     updateState((prev) => ({
       ...prev,
       ings: prev.ings.map((it) =>
-        it.id === editing.id ? { ...it, name, kind: form.kind, unit: form.unit, price, stock, min } : it
+        it.id === editing.id ? { ...it, name, kind: form.kind, unit: form.unit, price, stock, min, exp } : it
       ),
     }));
     setEditing(null);
@@ -195,6 +218,7 @@ export default function Inventory({ onOpenBulk }) {
           ...i,
           stock: +((i.stock || 0) + qty).toFixed(2),
           price: nextPrice,
+          ...(buyForm.exp ? { exp: buyForm.exp } : {}),
         };
       });
 
@@ -355,7 +379,7 @@ export default function Inventory({ onOpenBulk }) {
         </button>
       </div>
 
-      {/* Solo 3 vistas (sin "Todos") */}
+      {/* 3 vistas: Ingredientes, Empaques, Producido */}
       <div className="chips">
         <button
           className={`chip ${view === 'ing' ? 'on' : ''}`}
@@ -390,6 +414,7 @@ export default function Inventory({ onOpenBulk }) {
             <p className="page-sub" style={{ padding: 16, margin: 0 }}>No tienes productos terminados en stock.</p>
           ) : (
             filteredPt.map((r) => {
+              const expInfo = getExpBadge(r.exp);
               const expired = r.exp && r.exp < today();
               return (
                 <div key={r.id} className="list-row" style={{ cursor: 'default' }}>
@@ -399,7 +424,7 @@ export default function Inventory({ onOpenBulk }) {
                   <div className="row-main">
                     <div className="row-title">{r.name}</div>
                     <div className="row-sub">
-                      {r.exp ? (expired ? `Venció ${r.exp}` : `Vence ${r.exp}`) : 'Sin fecha de vencimiento'}
+                      {expInfo ? expInfo.label : 'Sin fecha de vencimiento'}
                     </div>
                   </div>
                   <div style={{ textAlign: 'right', flex: 'none' }}>
@@ -424,6 +449,7 @@ export default function Inventory({ onOpenBulk }) {
               const st = stockStatus(item);
               const u = UNIT_INFO[item.unit] || UNIT_INFO.un;
               const usedIn = recipesUsingItem(item.id, state.recipes);
+              const expInfo = getExpBadge(item.exp);
               const isSel = selectedIds.includes(item.id);
               const isPack = item.kind === 'pack';
               const icoTone = st.code !== 'ok' ? st.code : isPack ? 'pack' : '';
@@ -449,12 +475,20 @@ export default function Inventory({ onOpenBulk }) {
                     <div className="row-sub">
                       {money((item.price || 0) * u.priceFactor)}/{u.priceUnit} · Mín: {formatQty(item.min, item.unit)}
                     </div>
-                    {usedIn.length > 0 && (
+                    {(usedIn.length > 0 || expInfo) && (
                       <div className="tag-row">
-                        {usedIn.slice(0, 3).map((r) => (
+                        {expInfo && (
+                          <span
+                            className={`tag ${expInfo.tone}`}
+                            style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}
+                          >
+                            <Clock size={10} /> {expInfo.label}
+                          </span>
+                        )}
+                        {usedIn.slice(0, 2).map((r) => (
                           <span key={r.id} className="tag">{r.name}</span>
                         ))}
-                        {usedIn.length > 3 && <span className="tag">+{usedIn.length - 3}</span>}
+                        {usedIn.length > 2 && <span className="tag">+{usedIn.length - 2}</span>}
                       </div>
                     )}
                   </div>
@@ -544,16 +578,40 @@ export default function Inventory({ onOpenBulk }) {
                 </label>
               </div>
 
-              <label className="field-label">
-                Precio por {uInfo.priceUnit} (S/)
-                <input
-                  type="number"
-                  step="any"
-                  min="0"
-                  value={form.pricePerUnit}
-                  onChange={(e) => setForm({ ...form, pricePerUnit: e.target.value })}
-                />
-              </label>
+              <div className="grid-2">
+                <label className="field-label">
+                  Precio por {uInfo.priceUnit} (S/)
+                  <input
+                    type="number"
+                    step="any"
+                    min="0"
+                    value={form.pricePerUnit}
+                    onChange={(e) => setForm({ ...form, pricePerUnit: e.target.value })}
+                  />
+                </label>
+                <label className="field-label">
+                  Vencimiento (opcional)
+                  <input
+                    type="date"
+                    value={form.exp}
+                    onChange={(e) => setForm({ ...form, exp: e.target.value })}
+                  />
+                </label>
+              </div>
+
+              {form.exp && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11.5, color: 'var(--mut)', marginTop: -4, marginBottom: 8 }}>
+                  <span>Si vence con stock disponible, pasará solo a Mermas.</span>
+                  <button
+                    type="button"
+                    className="chip"
+                    style={{ padding: '2px 8px', fontSize: 11 }}
+                    onClick={() => setForm((prev) => ({ ...prev, exp: '' }))}
+                  >
+                    Quitar fecha
+                  </button>
+                </div>
+              )}
 
               {/* Al crear con stock inicial > 0, ofrecer registrar el gasto */}
               {editing === 'new' && +form.stock > 0 && (
@@ -606,7 +664,7 @@ export default function Inventory({ onOpenBulk }) {
                     style={{ marginTop: 6, marginBottom: 10 }}
                     onClick={() => openBuy(editing)}
                   >
-                    <ShoppingCart size={15} /> Compré: sumar stock y registrar gasto
+                    <ShoppingCart size={15} /> Compré: sumar stock y actualizar vencimiento
                   </button>
 
                   {usedInEditing.length > 0 && (
@@ -682,14 +740,24 @@ export default function Inventory({ onOpenBulk }) {
                 </label>
               </div>
 
-              <label className="field-label">
-                Fecha
-                <input
-                  type="date"
-                  value={buyForm.date}
-                  onChange={(e) => setBuyForm({ ...buyForm, date: e.target.value })}
-                />
-              </label>
+              <div className="grid-2">
+                <label className="field-label">
+                  Fecha de compra
+                  <input
+                    type="date"
+                    value={buyForm.date}
+                    onChange={(e) => setBuyForm({ ...buyForm, date: e.target.value })}
+                  />
+                </label>
+                <label className="field-label">
+                  Nuevo vencimiento (opc.)
+                  <input
+                    type="date"
+                    value={buyForm.exp}
+                    onChange={(e) => setBuyForm({ ...buyForm, exp: e.target.value })}
+                  />
+                </label>
+              </div>
 
               <label className="chk-row">
                 <input
@@ -743,7 +811,7 @@ export default function Inventory({ onOpenBulk }) {
               </h3>
             </div>
             <p style={{ margin: '0 0 10px', fontSize: 14 }}>
-              Se eliminarán del inventario permanentemente.
+              Se eliminarán del inventario permanentemente. Esta acción no se puede deshacer.
             </p>
             {confirmDelete.recipes.length > 0 && (
               <div style={{ background: 'var(--warn-bg)', color: 'var(--warn)', padding: 12, borderRadius: 12, fontSize: 13, marginBottom: 14 }}>

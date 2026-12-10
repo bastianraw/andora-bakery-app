@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { Plus, X, Trash2, Check } from 'lucide-react';
+import { Plus, X, Trash2, Check, ChevronRight, AlertTriangle } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import MonthPicker from '../components/MonthPicker';
-import {calcRecipe, formatQty, money, today, uid, formatDateTime} from '../lib/helpers';
+import { calcRecipe, formatQty, money, today, uid, formatDateTime } from '../lib/helpers';
 
 const REASONS = ['Vencido', 'Rotura', 'Error de preparación'];
 
@@ -11,6 +11,10 @@ export default function Losses() {
   const curMonth = today().slice(0, 7);
   const [month, setMonth] = useState(curMonth);
   const [open, setOpen] = useState(false);
+
+  // Pop-up de detalle y confirmación de borrado
+  const [detailLoss, setDetailLoss] = useState(null);
+  const [confirmDelete, setConfirmDelete] = useState(null);
 
   const [form, setForm] = useState({
     target: '',
@@ -113,7 +117,7 @@ export default function Losses() {
           type: 'loss',
           concept,
           amount: estLoss,
-          ls: { k: info.kind, id: info.id, q: qtyNum, r: form.reason },
+          ls: { k: info.kind, id: info.id, name: info.name, q: qtyNum, unit: info.unit, r: form.reason, note: noteTxt },
         },
       ],
     }));
@@ -123,7 +127,7 @@ export default function Losses() {
     showToast('Merma registrada y stock descontado');
   };
 
-  const handleDelete = (entry) => {
+  const executeDelete = (entry) => {
     updateState((prev) => {
       let nextRecipes = prev.recipes;
       let nextIngs = prev.ings;
@@ -145,6 +149,8 @@ export default function Losses() {
         fin: (prev.fin || []).filter((f) => f.id !== entry.id),
       };
     });
+    setConfirmDelete(null);
+    setDetailLoss(null);
     showToast('Merma eliminada y stock restaurado');
   };
 
@@ -183,31 +189,103 @@ export default function Losses() {
           <p className="page-sub" style={{ padding: 16, margin: 0 }}>Sin mermas registradas en este mes.</p>
         ) : (
           monthLosses.map((l) => (
-            <div key={l.id} className="list-row" style={{ cursor: 'default' }}>
+            <button key={l.id} type="button" className="list-row" onClick={() => setDetailLoss(l)}>
               <div className="row-main">
                 <div className="row-title">{l.concept}</div>
                 <div className="row-sub">{formatDateTime(l.date, l.ts)}</div>
-                {l.ls?.r && (
-                  <div className="tag-row">
-                    <span className="tag warn">{l.ls.r}</span>
-                  </div>
-                )}
+                <div className="tag-row">
+                  {l.ls?.r && <span className="tag warn">{l.ls.r}</span>}
+                  {l.auto && <span className="tag">Automática</span>}
+                </div>
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flex: 'none' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 5, flex: 'none' }}>
                 <strong style={{ color: 'var(--bad)', fontSize: 15 }}>−{money(l.amount)}</strong>
-                <button
-                  className="icon-btn"
-                  style={{ width: 32, height: 32 }}
-                  onClick={() => handleDelete(l)}
-                  aria-label="Eliminar merma"
-                >
-                  <Trash2 size={15} />
-                </button>
+                <ChevronRight size={16} color="var(--mut)" />
               </div>
-            </div>
+            </button>
           ))
         )}
       </div>
+
+      {/* Pop-up Detalle de Merma */}
+      {detailLoss && (
+        <div className="modal-backdrop" onClick={() => setDetailLoss(null)}>
+          <div className="modal-box" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <h3>Detalle de merma</h3>
+              <button className="icon-btn" onClick={() => setDetailLoss(null)}><X size={18} /></button>
+            </div>
+
+            <div style={{ marginBottom: 12 }}>
+              <div style={{ fontSize: 16, fontWeight: 600, color: 'var(--ink)' }}>{detailLoss.concept}</div>
+              <div style={{ fontSize: 12.5, color: 'var(--mut)', marginTop: 2 }}>
+                {formatDateTime(detailLoss.date, detailLoss.ts)}
+              </div>
+            </div>
+
+            <div className="sum-row">
+              <span style={{ color: 'var(--mut)' }}>Pérdida estimada</span>
+              <strong style={{ color: 'var(--bad)' }}>−{money(detailLoss.amount)}</strong>
+            </div>
+            {detailLoss.ls?.k && (
+              <div className="sum-row">
+                <span style={{ color: 'var(--mut)' }}>Tipo</span>
+                <strong>{detailLoss.ls.k === 'p' ? 'Producto terminado' : 'Ingrediente / empaque'}</strong>
+              </div>
+            )}
+            {detailLoss.ls?.q > 0 && (
+              <div className="sum-row">
+                <span style={{ color: 'var(--mut)' }}>Cantidad descontada</span>
+                <strong>{formatQty(detailLoss.ls.q, detailLoss.ls.unit || 'un')}</strong>
+              </div>
+            )}
+            {detailLoss.ls?.r && (
+              <div className="sum-row">
+                <span style={{ color: 'var(--mut)' }}>Motivo</span>
+                <strong>{detailLoss.ls.r}</strong>
+              </div>
+            )}
+            {detailLoss.ls?.note && (
+              <div className="sum-row">
+                <span style={{ color: 'var(--mut)' }}>Nota</span>
+                <strong>{detailLoss.ls.note}</strong>
+              </div>
+            )}
+
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginTop: 16 }}>
+              <button type="button" className="btn danger sm" onClick={() => setConfirmDelete(detailLoss)}>
+                <Trash2 size={14} /> Eliminar
+              </button>
+              <button type="button" className="btn ghost sm" onClick={() => setDetailLoss(null)}>
+                Cerrar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Confirmación segura antes de eliminar merma */}
+      {confirmDelete && (
+        <div className="modal-backdrop" onClick={() => setConfirmDelete(null)}>
+          <div className="modal-box" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <h3 style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--bad)' }}>
+                <AlertTriangle size={18} /> Eliminar merma
+              </h3>
+              <button className="icon-btn" onClick={() => setConfirmDelete(null)}><X size={18} /></button>
+            </div>
+            <p style={{ fontSize: 13.5, marginTop: 0, color: 'var(--ink-soft)' }}>
+              ¿Seguro que deseas eliminar este registro de merma? Esta acción no se puede deshacer y el stock descontado volverá a tu inventario.
+            </p>
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 14 }}>
+              <button type="button" className="btn ghost sm" onClick={() => setConfirmDelete(null)}>Cancelar</button>
+              <button type="button" className="btn danger sm" onClick={() => executeDelete(confirmDelete)}>
+                <Trash2 size={14} /> Sí, eliminar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {open && (
         <div className="modal-backdrop" onClick={() => setOpen(false)}>

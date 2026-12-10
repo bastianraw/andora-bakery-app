@@ -142,7 +142,7 @@ export default function Home({ onNavigate }) {
             id: `i-${i.id}`,
             title: i.name,
             sub: `${i.kind === 'pack' ? 'Empaque' : 'Ingrediente'} · stock ${formatQty(i.stock, i.unit)}`,
-            go: () => onNavigate('ops', 'inv'),
+            go: () => onNavigate('stock', 'inv'),
           });
         }
       });
@@ -265,7 +265,7 @@ export default function Home({ onNavigate }) {
       <div
         className="hero-dark-card"
         style={{ cursor: 'pointer' }}
-        onClick={() => onNavigate('ops', 'accounts')}
+        onClick={() => onNavigate('fin', 'accounts')}
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <span style={{ fontSize: 12, opacity: 0.72, fontWeight: 400, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
@@ -321,7 +321,7 @@ export default function Home({ onNavigate }) {
           </div>
         </button>
 
-        <button className="kpi-mini paper" onClick={() => onNavigate('ops', 'inv')}>
+        <button className="kpi-mini paper" onClick={() => onNavigate('stock', 'inv')}>
           <span className="kpi-mini-label">Por reponer</span>
           <div className="kpi-mini-foot">
             <span className={`kpi-mini-val ${lowStockCount > 0 ? 'bad' : ''}`}>{lowStockCount}</span>
