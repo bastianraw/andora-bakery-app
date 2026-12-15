@@ -100,6 +100,16 @@ function AppContent() {
     } else if (action === 'expense') {
       navigate('fin', 'exp');
       setOpenExpNow(true);
+    } else if (action === 'bulk') {
+      navigate('stock', 'bulk');
+    } else if (action === 'shop') {
+      navigate('stock', 'shop');
+    } else if (action === 'loss') {
+      navigate('kitchen', 'loss');
+    } else if (action === 'calc') {
+      navigate('kitchen', 'calc');
+    } else if (action === 'customers') {
+      navigate('fin', 'customers');
     }
   };
 
