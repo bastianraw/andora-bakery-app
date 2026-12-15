@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Plus, X, Check, ShoppingCart, AlertTriangle, Clock } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import SearchSelect from '../components/SearchSelect';
 import {
   PAY_METHODS,
   UNIT_INFO,
@@ -242,14 +243,16 @@ export default function BulkPurchase({ onDone }) {
           </button>
         </div>
 
-        <select value="" onChange={(e) => addExisting(e.target.value)}>
-          <option value="">+ Agregar producto de tu inventario...</option>
-          {sortedIngs.map((i) => (
-            <option key={i.id} value={i.id}>
-              {i.name} ({i.unit}) — stock actual: {formatQty(i.stock, i.unit)}
-            </option>
-          ))}
-        </select>
+        <SearchSelect
+          mode="action"
+          placeholder="+ Buscar producto de tu inventario..."
+          options={sortedIngs.map((i) => ({
+            value: i.id,
+            label: i.name,
+            sub: `stock: ${formatQty(i.stock, i.unit)}`,
+          }))}
+          onChange={(val) => addExisting(val)}
+        />
       </div>
 
       {/* Lista de productos a comprar */}

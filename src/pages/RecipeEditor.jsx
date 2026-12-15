@@ -10,6 +10,8 @@ import {
   X,
   Camera,
   Search,
+  GripVertical,
+  Plus,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import {
@@ -168,6 +170,7 @@ export default function RecipeEditor({
       return {
         ...copy,
         merma: copy.merma ?? 0,
+        sections: Array.isArray(copy.sections) ? copy.sections : [],
         lines: cleanLines(copy.lines),
         empLines: cleanLines(copy.empLines),
         sliceEmpLines: cleanLines(copy.sliceEmpLines),
@@ -187,6 +190,7 @@ export default function RecipeEditor({
       gan: prefs.defaultGan ?? 60,
       sliceGan: prefs.defaultGan ?? 60,
       steps: '',
+      sections: [],
       lines: [],
       empLines: [],
       sliceEmpLines: [],
@@ -197,6 +201,8 @@ export default function RecipeEditor({
   const [priceInputs, setPriceInputs] = useState({});
   const [ingOpen, setIngOpen] = useState(true);
   const [empOpen, setEmpOpen] = useState(false);
+  const [draggingLineIdx, setDraggingLineIdx] = useState(null);
+  const [dragOverSecId, setDragOverSecId] = useState(null);
 
   const [quickItem, setQuickItem] = useState(null);
   const [newItemForm, setNewItemForm] = useState({
@@ -259,7 +265,7 @@ export default function RecipeEditor({
     }
   };
 
-  const handleSelectItem = (field, val, kind) => {
+  const handleSelectItem = (field, val, kind, secId = '') => {
     if (!val) return;
     if (val === '__new__') {
       setNewItemForm({
@@ -268,14 +274,14 @@ export default function RecipeEditor({
         pricePerUnit: '',
         stock: '',
       });
-      setQuickItem({ target: field, kind });
+      setQuickItem({ target: field, kind, secId });
       return;
     }
     setDraft((prev) => ({
       ...prev,
       [field]: [
         ...(prev[field] || []),
-        { i: val, q: kind === 'pack' ? '1' : '' },
+        { i: val, q: kind === 'pack' ? '1' : '', ...(secId ? { sec: secId } : {}) },
       ],
     }));
   };
@@ -303,7 +309,11 @@ export default function RecipeEditor({
       ...prev,
       [quickItem.target]: [
         ...(prev[quickItem.target] || []),
-        { i: created.id, q: quickItem.kind === 'pack' ? '1' : '' },
+        {
+          i: created.id,
+          q: quickItem.kind === 'pack' ? '1' : '',
+          ...(quickItem.secId ? { sec: quickItem.secId } : {}),
+        },
       ],
     }));
     setQuickItem(null);
@@ -325,14 +335,153 @@ export default function RecipeEditor({
     }));
   };
 
+  // --- Secciones de ingredientes ---
+  const sections = draft.sections || [];
+
+  const handleAddSection = () => {
+    setDraft((prev) => {
+      const curSecs = prev.sections || [];
+      if (curSecs.length === 0) {
+        const baseId = 's' + uid();
+        const secondId = 's' + uid();
+        const nextLines = (prev.lines || []).map((l) => ({ ...l, sec: baseId }));
+        return {
+          ...prev,
+          sections: [
+            { id: baseId, name: 'Base' },
+            { id: secondId, name: 'Toppings' },
+          ],
+          lines: nextLines,
+        };
+      }
+      const nextId = 's' + uid();
+      return {
+        ...prev,
+        sections: [...curSecs, { id: nextId, name: `Sección ${curSecs.length + 1}` }],
+      };
+    });
+  };
+
+  const handleRenameSection = (secId, newName) => {
+    setDraft((prev) => ({
+      ...prev,
+      sections: (prev.sections || []).map((s) =>
+        s.id === secId ? { ...s, name: newName } : s
+      ),
+    }));
+  };
+
+  const handleDeleteSection = (secId) => {
+    setDraft((prev) => {
+      const remaining = (prev.sections || []).filter((s) => s.id !== secId);
+      const fallbackId = remaining[0]?.id || '';
+      const nextLines = (prev.lines || []).map((l) => {
+        if (l.sec === secId) {
+          const copy = { ...l };
+          if (fallbackId) copy.sec = fallbackId;
+          else delete copy.sec;
+          return copy;
+        }
+        return l;
+      });
+      return {
+        ...prev,
+        sections: remaining,
+        lines: nextLines,
+      };
+    });
+  };
+
+  // --- Arrastre táctil y con mouse para mover ingredientes entre secciones u ordenarlos ---
+  const moveLineTo = (fromIdx, toIdx, targetSecId) => {
+    setDraft((prev) => {
+      const list = [...(prev.lines || [])];
+      if (fromIdx < 0 || fromIdx >= list.length) return prev;
+      const item = { ...list[fromIdx] };
+      if (targetSecId !== undefined) {
+        if (targetSecId) item.sec = targetSecId;
+        else delete item.sec;
+      }
+      list.splice(fromIdx, 1);
+      const insertAt =
+        toIdx === null || toIdx === undefined
+          ? list.length
+          : Math.max(0, Math.min(list.length, toIdx));
+      list.splice(insertAt, 0, item);
+      return { ...prev, lines: list };
+    });
+  };
+
+  const handleLineGripDown = (e, lineIdx) => {
+    e.stopPropagation();
+    e.preventDefault();
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {}
+    setDraggingLineIdx(lineIdx);
+  };
+
+  const handleLineGripMove = (e) => {
+    if (draggingLineIdx === null) return;
+    e.preventDefault();
+    const el = document.elementFromPoint(e.clientX, e.clientY);
+    if (!el) return;
+
+    const secEl = el.closest?.('[data-sec-id]');
+    const hoveredSecId = secEl?.getAttribute?.('data-sec-id') ?? null;
+    setDragOverSecId(hoveredSecId);
+
+    const rowEl = el.closest?.('[data-line-idx]');
+    if (rowEl) {
+      const targetIdx = parseInt(rowEl.getAttribute('data-line-idx'), 10);
+      const targetSec = rowEl.getAttribute('data-line-sec') || '';
+      if (!Number.isNaN(targetIdx) && targetIdx !== draggingLineIdx) {
+        moveLineTo(draggingLineIdx, targetIdx, targetSec);
+        setDraggingLineIdx(targetIdx);
+      }
+      return;
+    }
+
+    if (hoveredSecId !== null) {
+      const curLine = draft.lines?.[draggingLineIdx];
+      const curSec = curLine?.sec || sections[0]?.id || '';
+      if (curLine && curSec !== hoveredSecId) {
+        moveLineTo(draggingLineIdx, draft.lines.length - 1, hoveredSecId);
+        setDraggingLineIdx(draft.lines.length - 1);
+      }
+    }
+  };
+
+  const handleLineGripEnd = (e) => {
+    if (draggingLineIdx === null) return;
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {}
+    setDraggingLineIdx(null);
+    setDragOverSecId(null);
+  };
+
   const handleSave = () => {
     const name = (draft.name || '').trim();
     if (!name) return showToast('Escribe el nombre de la receta');
 
-    const toNumLines = (arr) =>
+    const cleanSections = (draft.sections || []).map((s, idx) => ({
+      id: s.id,
+      name: (s.name || '').trim() || `Sección ${idx + 1}`,
+    }));
+    const validSecIds = new Set(cleanSections.map((s) => s.id));
+    const firstSecId = cleanSections[0]?.id || '';
+
+    const toNumLines = (arr, keepSec = false) =>
       (arr || [])
         .filter((l) => l.i)
-        .map((l) => ({ i: l.i, q: Math.max(0, +l.q || 0) }));
+        .map((l) => {
+          const base = { i: l.i, q: Math.max(0, +l.q || 0) };
+          if (keepSec && cleanSections.length > 0) {
+            base.sec = validSecIds.has(l.sec) ? l.sec : firstSecId;
+          }
+          return base;
+        });
 
     const clean = {
       ...draft,
@@ -342,9 +491,10 @@ export default function RecipeEditor({
       merma: Math.max(0, +draft.merma || 0),
       svc: Math.max(0, +draft.svc || 0),
       gan: Math.max(0, +draft.gan || 0),
-      lines: toNumLines(draft.lines),
-      empLines: toNumLines(draft.empLines),
-      sliceEmpLines: toNumLines(draft.sliceEmpLines),
+      sections: cleanSections,
+      lines: toNumLines(draft.lines, true),
+      empLines: toNumLines(draft.empLines, false),
+      sliceEmpLines: toNumLines(draft.sliceEmpLines, false),
     };
 
     updateState((prev) => {
@@ -419,27 +569,66 @@ export default function RecipeEditor({
     .filter((i) => i.kind === 'pack' && !usedSliceIds.has(i.id))
     .sort((a, b) => a.name.localeCompare(b.name));
 
-  const renderLines = (field, list) =>
-    list.length === 0 ? (
-      <p className="page-sub" style={{ margin: '6px 0' }}>
-        Sin ítems agregados aún.
-      </p>
-    ) : (
-      list.map((l, idx) => {
-        const item = state.ings.find((x) => x.id === l.i);
-        if (!item) return null;
-        const u = UNIT_INFO[item.unit] || UNIT_INFO.un;
-        const unitPrice = getUnitPrice(item);
-        const subtotal = unitPrice * (+l.q || 0);
+  const renderSingleLine = (field, l, idx, draggable = false, secId = '') => {
+    const item = state.ings.find((x) => x.id === l.i);
+    if (!item) return null;
+    const u = UNIT_INFO[item.unit] || UNIT_INFO.un;
+    const unitPrice = getUnitPrice(item);
+    const subtotal = unitPrice * (+l.q || 0);
+    const isDragging = draggable && draggingLineIdx === idx;
 
-        return (
-          <div key={`${item.id}-${idx}`} className="editor-line">
-            <div
-              className="el-nm"
-              style={{ fontWeight: 600, color: 'var(--ink)', fontSize: 13.5 }}
+    return (
+      <div
+        key={`${item.id}-${idx}`}
+        className="editor-line"
+        data-line-idx={draggable ? idx : undefined}
+        data-line-sec={draggable ? secId : undefined}
+        style={
+          isDragging
+            ? {
+                background: 'var(--field)',
+                borderRadius: 10,
+                padding: '8px 6px',
+                boxShadow: '0 6px 16px rgba(24, 54, 28, 0.14)',
+                opacity: 0.92,
+              }
+            : undefined
+        }
+      >
+        <div
+          className="el-nm"
+          style={{
+            fontWeight: 600,
+            color: 'var(--ink)',
+            fontSize: 13.5,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 6,
+          }}
+        >
+          {draggable && (
+            <span
+              onPointerDown={(e) => handleLineGripDown(e, idx)}
+              onPointerMove={handleLineGripMove}
+              onPointerUp={handleLineGripEnd}
+              onPointerCancel={handleLineGripEnd}
+              style={{
+                touchAction: 'none',
+                cursor: isDragging ? 'grabbing' : 'grab',
+                color: isDragging ? 'var(--ink)' : 'var(--mut)',
+                display: 'inline-grid',
+                placeItems: 'center',
+                padding: '4px 2px',
+                flex: 'none',
+              }}
+              title="Arrastrar ingrediente"
+              aria-label="Arrastrar ingrediente"
             >
-              {item.name}
-            </div>
+              <GripVertical size={16} />
+            </span>
+          )}
+          <span style={{ minWidth: 0 }}>{item.name}</span>
+        </div>
             <div className="input-unit el-qty">
               <input
                 type="number"
@@ -485,19 +674,27 @@ export default function RecipeEditor({
               >
                 {money(subtotal)}
               </span>
-              <button
-                type="button"
-                className="icon-btn"
-                style={{ width: 28, height: 28 }}
-                onClick={() => removeLine(field, idx)}
-                aria-label="Quitar"
-              >
-                <X size={13} />
-              </button>
-            </div>
-          </div>
-        );
-      })
+          <button
+            type="button"
+            className="icon-btn"
+            style={{ width: 28, height: 28 }}
+            onClick={() => removeLine(field, idx)}
+            aria-label="Quitar"
+          >
+            <X size={13} />
+          </button>
+        </div>
+      </div>
+    );
+  };
+
+  const renderLines = (field, list, draggable = false) =>
+    list.length === 0 ? (
+      <p className="page-sub" style={{ margin: '6px 0' }}>
+        Sin ítems agregados aún.
+      </p>
+    ) : (
+      list.map((l, idx) => renderSingleLine(field, l, idx, draggable, l.sec || ''))
     );
 
   const qUnitInfo = UNIT_INFO[newItemForm.unit] || UNIT_INFO.un;
@@ -807,14 +1004,105 @@ export default function RecipeEditor({
 
         {ingOpen && (
           <div style={{ marginTop: 8 }}>
-            {renderLines('lines', draft.lines)}
-            <SearchableItemPicker
-              items={availIngs}
-              placeholder="+ Buscar y agregar ingrediente..."
-              createLabel="✦ Crear ingrediente nuevo..."
-              onSelect={(id) => handleSelectItem('lines', id, 'ing')}
-              onCreateNew={() => handleSelectItem('lines', '__new__', 'ing')}
-            />
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+              <span style={{ fontSize: 11.5, color: 'var(--mut)' }}>
+                {sections.length > 0
+                  ? 'Arrastra ⋮⋮ para mover ingredientes entre secciones.'
+                  : 'Organiza en secciones (ej. Base, Toppings) si lo necesitas.'}
+              </span>
+              <button
+                type="button"
+                className="btn ghost sm"
+                style={{ minHeight: 30, padding: '0 10px', fontSize: 12, whiteSpace: 'nowrap' }}
+                onClick={handleAddSection}
+              >
+                <Plus size={14} /> Sección
+              </button>
+            </div>
+
+            {sections.length === 0 ? (
+              <>
+                {renderLines('lines', draft.lines, true)}
+                <SearchableItemPicker
+                  items={availIngs}
+                  placeholder="+ Buscar y agregar ingrediente..."
+                  createLabel="✦ Crear ingrediente nuevo..."
+                  onSelect={(id) => handleSelectItem('lines', id, 'ing')}
+                  onCreateNew={() => handleSelectItem('lines', '__new__', 'ing')}
+                />
+              </>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                {sections.map((sec, sIdx) => {
+                  const firstSecId = sections[0]?.id;
+                  const secEntries = (draft.lines || [])
+                    .map((l, globalIdx) => ({ l, globalIdx }))
+                    .filter(({ l }) => {
+                      const assigned = l.sec && sections.some((s) => s.id === l.sec) ? l.sec : firstSecId;
+                      return assigned === sec.id;
+                    });
+                  const isDropTarget = dragOverSecId === sec.id && draggingLineIdx !== null;
+
+                  return (
+                    <div
+                      key={sec.id}
+                      data-sec-id={sec.id}
+                      style={{
+                        border: isDropTarget ? '1.5px dashed var(--acc)' : '1px solid var(--line)',
+                        borderRadius: 12,
+                        padding: '9px 10px',
+                        background: isDropTarget ? 'var(--field)' : 'var(--bg)',
+                        transition: 'border-color 0.12s, background 0.12s',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
+                        <input
+                          type="text"
+                          value={sec.name}
+                          onChange={(e) => handleRenameSection(sec.id, e.target.value)}
+                          placeholder={`Sección ${sIdx + 1}`}
+                          style={{
+                            fontWeight: 600,
+                            fontSize: 13.5,
+                            minHeight: 34,
+                            height: 34,
+                            background: 'var(--card)',
+                          }}
+                        />
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          style={{ width: 30, height: 30 }}
+                          onClick={() => handleDeleteSection(sec.id)}
+                          title="Eliminar sección (sus ingredientes se conservan)"
+                          aria-label="Eliminar sección"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+
+                      {secEntries.length === 0 ? (
+                        <p className="page-sub" style={{ margin: '6px 2px', fontSize: 12 }}>
+                          Arrastra ingredientes aquí o agrégalos abajo.
+                        </p>
+                      ) : (
+                        secEntries.map(({ l, globalIdx }) =>
+                          renderSingleLine('lines', l, globalIdx, true, sec.id)
+                        )
+                      )}
+
+                      <SearchableItemPicker
+                        items={availIngs}
+                        placeholder={`+ Agregar a ${sec.name || 'esta sección'}...`}
+                        createLabel="✦ Crear ingrediente nuevo..."
+                        onSelect={(id) => handleSelectItem('lines', id, 'ing', sec.id)}
+                        onCreateNew={() => handleSelectItem('lines', '__new__', 'ing', sec.id)}
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
       </div>

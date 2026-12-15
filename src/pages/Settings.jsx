@@ -14,12 +14,14 @@ import {
   ChevronUp,
   ChevronDown,
   PlusCircle,
+  History,
+  Trash2,
   X,
   Check,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { useApp } from '../context/AppContext';
-import { money } from '../lib/helpers';
+import { formatDateTime, money } from '../lib/helpers';
 import { ALL_QUICK_ACTIONS, DEFAULT_QUICK_ACTION_IDS } from '../components/BottomNav';
 
 export default function Settings() {
@@ -32,11 +34,13 @@ export default function Settings() {
     downloadBackup,
     restoreBackupFile,
     exportCSV,
+    clearAuditLog,
     showToast,
   } = useApp();
 
   const fileRef = useRef(null);
-  const [modal, setModal] = useState(null); // null | 'auth' | 'profile' | 'biz' | 'finance' | 'kitchen'
+  const [modal, setModal] = useState(null);
+  const [historyCat, setHistoryCat] = useState('Todos'); // null | 'auth' | 'profile' | 'biz' | 'finance' | 'kitchen'
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
@@ -290,6 +294,16 @@ export default function Settings() {
           </div>
           <ChevronRight size={18} color="var(--mut)" />
         </button>
+
+        <button className="set-row" onClick={() => { setHistoryCat('Todos'); openModal('history'); }}>
+          <span className="set-ico amber"><History size={18} /></span>
+          <div className="set-body">
+            <div className="set-title">Historial de cambios</div>
+            <div className="set-sub">Últimos 80 movimientos · limpieza automática (30 días)</div>
+          </div>
+          <span className="set-val">{(state.auditLog || []).length}</span>
+          <ChevronRight size={18} color="var(--mut)" />
+        </button>
       </div>
 
       <input
@@ -526,6 +540,85 @@ export default function Settings() {
           </div>
         </div>
       )}
+
+      {modal === 'history' && (() => {
+        const logs = state.auditLog || [];
+        const cats = ['Todos', ...new Set(logs.map((l) => l.cat).filter(Boolean))];
+        const visibleLogs =
+          historyCat === 'Todos' ? logs : logs.filter((l) => l.cat === historyCat);
+
+        return (
+          <div className="modal-backdrop" onClick={() => setModal(null)}>
+            <div className="modal-box" onClick={(e) => e.stopPropagation()}>
+              <div className="modal-head">
+                <h3>Historial de cambios</h3>
+                <button className="icon-btn" onClick={() => setModal(null)}><X size={18} /></button>
+              </div>
+              <p className="page-sub" style={{ marginTop: 0, marginBottom: 10, fontSize: 12.5 }}>
+                Se guardan automáticamente los últimos 80 cambios (máx. 30 días) para mantener la app ligera.
+              </p>
+
+              {cats.length > 2 && (
+                <div className="chips" style={{ marginBottom: 8 }}>
+                  {cats.map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      className={`chip ${historyCat === c ? 'on' : ''}`}
+                      onClick={() => setHistoryCat(c)}
+                    >
+                      {c}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {visibleLogs.length === 0 ? (
+                <p className="page-sub" style={{ margin: '12px 0' }}>
+                  Aún no hay cambios registrados.
+                </p>
+              ) : (
+                <div style={{ maxHeight: '48vh', overflowY: 'auto' }}>
+                  {visibleLogs.map((entry) => (
+                    <div
+                      key={entry.id}
+                      style={{
+                        padding: '8px 0',
+                        borderBottom: '1px solid var(--line)',
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                        <span className="tag">{entry.cat}</span>
+                        <span style={{ fontSize: 11.5, color: 'var(--mut)' }}>
+                          {formatDateTime(entry.date, entry.ts)}
+                        </span>
+                      </div>
+                      <div style={{ fontSize: 13.5, color: 'var(--ink)', marginTop: 4 }}>
+                        {entry.text}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginTop: 14 }}>
+                {logs.length > 0 ? (
+                  <button
+                    type="button"
+                    className="btn danger sm"
+                    onClick={clearAuditLog}
+                  >
+                    <Trash2 size={14} /> Vaciar historial
+                  </button>
+                ) : <span />}
+                <button type="button" className="btn ghost sm" onClick={() => setModal(null)}>
+                  Cerrar
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

@@ -212,6 +212,44 @@ export default function Recipes({
 
             {(activeRecipe.lines || []).length === 0 ? (
               <p className="page-sub" style={{ margin: 0 }}>Sin ingredientes registrados.</p>
+            ) : (activeRecipe.sections || []).length > 0 ? (
+              activeRecipe.sections.map((sec, sIdx) => {
+                const firstSecId = activeRecipe.sections[0]?.id;
+                const secLines = activeRecipe.lines.filter((l) => {
+                  const assigned =
+                    l.sec && activeRecipe.sections.some((s) => s.id === l.sec)
+                      ? l.sec
+                      : firstSecId;
+                  return assigned === sec.id;
+                });
+                if (secLines.length === 0) return null;
+                return (
+                  <div key={sec.id} style={{ marginTop: sIdx === 0 ? 0 : 12 }}>
+                    <div
+                      style={{
+                        fontSize: 11.5,
+                        fontWeight: 600,
+                        color: 'var(--mut)',
+                        textTransform: 'uppercase',
+                        letterSpacing: '0.05em',
+                        marginBottom: 4,
+                      }}
+                    >
+                      {sec.name}
+                    </div>
+                    {secLines.map((l, idx) => {
+                      const item = state.ings.find((x) => x.id === l.i);
+                      if (!item) return null;
+                      return (
+                        <div key={`${sec.id}-${idx}`} className="ing-line">
+                          <span>{item.name}</span>
+                          <strong>{formatQty((+l.q || 0) * mul, item.unit)}</strong>
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })
             ) : (
               activeRecipe.lines.map((l, idx) => {
                 const item = state.ings.find((x) => x.id === l.i);

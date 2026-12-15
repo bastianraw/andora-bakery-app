@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import MonthPicker from '../components/MonthPicker';
+import SearchSelect from '../components/SearchSelect';
 import {
   calcRecipe,
   formatDateShort,
@@ -122,6 +123,13 @@ export default function Production({ onGoShopping, initialRecipeId, initialOrder
     const reservedForOrder = linkedOrder ? Math.min(unitsMade, Math.max(0, +linkedOrder.qty || 0)) : 0;
     const surplusUnits = Math.max(0, +(unitsMade - reservedForOrder).toFixed(2));
 
+    const usedIngs = reqs.map((r) => ({
+      id: r.ing.id,
+      name: r.ing.name,
+      qty: r.need,
+      unit: r.ing.unit || 'un',
+    }));
+
     const prodEntry = {
       id: uid(),
       date: nowDate,
@@ -130,9 +138,11 @@ export default function Production({ onGoShopping, initialRecipeId, initialOrder
       name: recipe.name,
       batches,
       units: unitsMade,
+      surplusUnits,
       unitLabel: recipe.mode === 'mold' ? 'molde(s)' : 'un.',
       cost: batchCost,
       exp: expDate || '',
+      usedIngs,
       ...(linkedOrder ? { orderId: linkedOrder.id, orderCust: linkedOrder.cust, orderQty: reservedForOrder } : {}),
     };
 
@@ -207,13 +217,64 @@ export default function Production({ onGoShopping, initialRecipeId, initialOrder
   };
 
   const executeDeleteProd = (entry) => {
-    updateState((prev) => ({
-      ...prev,
-      prod: (prev.prod || []).filter((p) => p.id !== entry.id),
-    }));
+    updateState((prev) => {
+      // 1. Determinar insumos a devolver (guardados o recalculados para registros antiguos)
+      const restoreMap = new Map();
+      if (Array.isArray(entry.usedIngs) && entry.usedIngs.length > 0) {
+        entry.usedIngs.forEach((u) => {
+          restoreMap.set(u.id, (restoreMap.get(u.id) || 0) + (+u.qty || 0));
+        });
+      } else if (entry.rid) {
+        const rec = (prev.recipes || []).find((r) => r.id === entry.rid);
+        const b = Math.max(1, +entry.batches || 1);
+        if (rec) {
+          [...(rec.lines || []), ...(rec.empLines || [])].forEach((l) => {
+            const need = (+l.q || 0) * b;
+            if (need > 0) restoreMap.set(l.i, (restoreMap.get(l.i) || 0) + need);
+          });
+        }
+      }
+
+      const nextIngs = (prev.ings || []).map((ing) => {
+        if (!restoreMap.has(ing.id)) return ing;
+        return {
+          ...ing,
+          stock: +((+ing.stock || 0) + restoreMap.get(ing.id)).toFixed(2),
+        };
+      });
+
+      // 2. Descontar del stock terminado (pt) lo que esta producción sumó
+      const addedPt =
+        entry.surplusUnits !== undefined
+          ? Math.max(0, +entry.surplusUnits || 0)
+          : Math.max(0, +((+entry.units || 0) - (+entry.orderQty || 0)).toFixed(2));
+
+      const nextRecipes = (prev.recipes || []).map((r) => {
+        if (r.id !== entry.rid || !(addedPt > 0)) return r;
+        return { ...r, pt: Math.max(0, +((+r.pt || 0) - addedPt).toFixed(2)) };
+      });
+
+      // 3. Si estaba vinculada a un pedido aún no entregado, volver a marcarlo por hornear
+      const nextOrders = entry.orderId
+        ? (prev.orders || []).map((o) =>
+            o.id === entry.orderId && o.st !== 'ent'
+              ? { ...o, needsPrep: true, st: 'pend', stockDeducted: false }
+              : o
+          )
+        : prev.orders || [];
+
+      return {
+        ...prev,
+        ings: nextIngs,
+        recipes: nextRecipes,
+        orders: nextOrders,
+        prod: (prev.prod || []).filter((p) => p.id !== entry.id),
+      };
+    });
+
     setConfirmDelete(null);
     setDetailProd(null);
-    showToast('Registro eliminado del historial');
+    showToast('Producción eliminada e insumos devueltos al inventario');
   };
 
   const monthProd = (state.prod || [])
@@ -315,22 +376,23 @@ export default function Production({ onGoShopping, initialRecipeId, initialOrder
             </div>
           )}
 
-          <label className="field-label">
+          <div className="field-label">
             Receta a preparar
-            <select
+            <SearchSelect
+              style={{ marginTop: 3 }}
               value={recipe.id}
-              onChange={(e) => {
-                setRid(e.target.value);
-                if (linkedOrder && linkedOrder.recipeId !== e.target.value) setLinkedOrderId(null);
+              placeholder="Buscar receta..."
+              options={state.recipes.map((r) => ({
+                value: r.id,
+                label: r.name,
+                sub: `rinde ${r.units} ${r.mode === 'mold' ? 'molde(s)' : 'un.'}`,
+              }))}
+              onChange={(val) => {
+                setRid(val);
+                if (linkedOrder && linkedOrder.recipeId !== val) setLinkedOrderId(null);
               }}
-            >
-              {state.recipes.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.name} (rinde {r.units} {r.mode === 'mold' ? 'molde(s)' : 'un.'})
-                </option>
-              ))}
-            </select>
-          </label>
+            />
+          </div>
 
           <div className="grid-2" style={{ alignItems: 'end', marginBottom: 10 }}>
             <div>

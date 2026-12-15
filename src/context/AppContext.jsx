@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { supabase } from '../lib/supabase';
-import { calcRecipe, formatDateShort, formatQty, today, uid } from '../lib/helpers';
+import { calcRecipe, formatDateShort, formatQty, money, today, uid } from '../lib/helpers';
 
 const STORAGE_KEY = 'andora_v1';
 
@@ -13,10 +13,141 @@ const DEFAULT_STATE = {
   customers: [],
   transfers: [],
   shoppingList: [],
+  auditLog: [],
   caja: { asignado: 0, disponible: 0 },
   capital: 0,
   prefs: { bizName: 'Andora Bakery', defaultSvc: 40, defaultGan: 60 },
 };
+
+const MAX_AUDIT_ENTRIES = 80;
+const MAX_AUDIT_AGE_MS = 30 * 24 * 60 * 60 * 1000; // 30 días
+
+function pruneAuditLog(list) {
+  if (!Array.isArray(list) || list.length === 0) return [];
+  const cutoff = Date.now() - MAX_AUDIT_AGE_MS;
+  return list
+    .filter((entry) => entry && (+entry.ts || 0) >= cutoff)
+    .slice(0, MAX_AUDIT_ENTRIES);
+}
+
+function detectAuditEntries(prev, next) {
+  if (!prev || !next || prev === next) return [];
+  // Si el propio cambio tocó auditLog explícitamente (ej. vaciar historial o restaurar respaldo), no duplicar
+  if (next.auditLog !== prev.auditLog) return [];
+
+  const entries = [];
+  const nowDate = today();
+  const nowTs = Date.now();
+  const push = (cat, text) => {
+    entries.push({ id: uid(), date: nowDate, ts: nowTs, cat, text });
+  };
+
+  // 1. Producción
+  const prevProdIds = new Set((prev.prod || []).map((p) => p.id));
+  const nextProdIds = new Set((next.prod || []).map((p) => p.id));
+  const addedProd = (next.prod || []).filter((p) => !prevProdIds.has(p.id));
+  const removedProd = (prev.prod || []).filter((p) => !nextProdIds.has(p.id));
+  addedProd.slice(0, 2).forEach((p) =>
+    push('Producción', `Horneado: ${p.name || 'Receta'} (${p.units || 0} ${p.unitLabel || 'un.'})`)
+  );
+  removedProd.slice(0, 2).forEach((p) =>
+    push('Producción', `Producción eliminada: ${p.name || 'Receta'} (insumos devueltos)`)
+  );
+
+  // 2. Finanzas (Ventas, Gastos, Mermas)
+  const prevFinIds = new Set((prev.fin || []).map((f) => f.id));
+  const nextFinIds = new Set((next.fin || []).map((f) => f.id));
+  const addedFin = (next.fin || []).filter((f) => !prevFinIds.has(f.id));
+  const removedFin = (prev.fin || []).filter((f) => !nextFinIds.has(f.id));
+
+  addedFin.slice(0, 2).forEach((f) => {
+    if (f.type === 'in') push('Ventas', `Venta: ${f.concept || 'Ingreso'} (${money(f.amount)})`);
+    else if (f.type === 'out') push('Gastos', `Gasto: ${f.concept || 'Egreso'} (${money(f.amount)})`);
+    else if (f.type === 'loss') push('Mermas', `Merma: ${f.concept || 'Pérdida'}`);
+  });
+  removedFin.slice(0, 2).forEach((f) => {
+    if (f.type === 'in') push('Ventas', `Venta eliminada: ${f.concept || 'Ingreso'}`);
+    else if (f.type === 'out') {
+      const note = Array.isArray(f.restockItems) && f.restockItems.length ? ' (inventario ajustado)' : '';
+      push('Gastos', `Gasto eliminado: ${f.concept || 'Egreso'}${note}`);
+    } else if (f.type === 'loss') {
+      push('Mermas', `Merma eliminada: ${f.concept || 'Pérdida'} (stock restaurado)`);
+    }
+  });
+
+  const hasCoreOp =
+    addedProd.length > 0 ||
+    removedProd.length > 0 ||
+    addedFin.length > 0 ||
+    removedFin.length > 0;
+
+  // 3. Pedidos
+  const prevOrdIds = new Set((prev.orders || []).map((o) => o.id));
+  const nextOrdIds = new Set((next.orders || []).map((o) => o.id));
+  const addedOrd = (next.orders || []).filter((o) => !prevOrdIds.has(o.id));
+  const removedOrd = (prev.orders || []).filter((o) => !nextOrdIds.has(o.id));
+  addedOrd.slice(0, 2).forEach((o) =>
+    push('Pedidos', `Nuevo pedido: ${o.cust || 'Cliente'}${o.desc ? ` · ${o.desc}` : ''}`)
+  );
+  removedOrd.slice(0, 2).forEach((o) =>
+    push('Pedidos', `Pedido eliminado: ${o.cust || 'Cliente'}`)
+  );
+
+  // 4. Recetas
+  const prevRecMap = new Map((prev.recipes || []).map((r) => [r.id, r]));
+  const nextRecIds = new Set((next.recipes || []).map((r) => r.id));
+  const addedRec = (next.recipes || []).filter((r) => !prevRecMap.has(r.id));
+  const removedRec = (prev.recipes || []).filter((r) => !nextRecIds.has(r.id));
+  addedRec.slice(0, 2).forEach((r) => push('Recetas', `Receta creada: ${r.name}`));
+  if (removedRec.length === 1) push('Recetas', `Receta eliminada: ${removedRec[0].name}`);
+  else if (removedRec.length > 1) push('Recetas', `${removedRec.length} recetas eliminadas`);
+
+  if (!hasCoreOp && addedRec.length === 0 && removedRec.length === 0) {
+    const editedRec = (next.recipes || []).find((r) => {
+      const old = prevRecMap.get(r.id);
+      if (!old || old === r) return false;
+      // Ignorar cambios que solo afectan stock terminado (.pt) cuando vienen de pedidos
+      const a = { ...old, pt: 0, exp: '' };
+      const b = { ...r, pt: 0, exp: '' };
+      return JSON.stringify(a) !== JSON.stringify(b);
+    });
+    if (editedRec) push('Recetas', `Receta editada: ${editedRec.name}`);
+  }
+
+  // 5. Inventario
+  const prevIngMap = new Map((prev.ings || []).map((i) => [i.id, i]));
+  const nextIngIds = new Set((next.ings || []).map((i) => i.id));
+  const addedIng = (next.ings || []).filter((i) => !prevIngMap.has(i.id));
+  const removedIng = (prev.ings || []).filter((i) => !nextIngIds.has(i.id));
+  if (addedIng.length === 1 && !hasCoreOp) push('Inventario', `Nuevo ítem: ${addedIng[0].name}`);
+  else if (addedIng.length > 1 && !hasCoreOp) push('Inventario', `${addedIng.length} ítems nuevos agregados`);
+  if (removedIng.length === 1) push('Inventario', `Ítem eliminado: ${removedIng[0].name}`);
+  else if (removedIng.length > 1) push('Inventario', `${removedIng.length} ítems eliminados`);
+
+  if (!hasCoreOp && addedIng.length === 0 && removedIng.length === 0) {
+    const editedIngs = (next.ings || []).filter((i) => {
+      const old = prevIngMap.get(i.id);
+      return old && old !== i && JSON.stringify(old) !== JSON.stringify(i);
+    });
+    if (editedIngs.length === 1) push('Inventario', `Ítem actualizado: ${editedIngs[0].name}`);
+    else if (editedIngs.length > 1) push('Inventario', `${editedIngs.length} ítems actualizados`);
+  }
+
+  // 6. Ajustes / Saldo base
+  if (entries.length === 0) {
+    if (JSON.stringify(prev.prefs) !== JSON.stringify(next.prefs)) {
+      push('Ajustes', 'Preferencias de la app actualizadas');
+    } else if (
+      prev.capital !== next.capital ||
+      prev.caja?.disponible !== next.caja?.disponible ||
+      prev.caja?.asignado !== next.caja?.asignado
+    ) {
+      push('Ajustes', 'Saldo inicial o caja chica actualizado');
+    }
+  }
+
+  return entries.slice(0, 3);
+}
 
 const AppContext = createContext(null);
 
@@ -107,7 +238,7 @@ export function AppProvider({ children }) {
     try {
       const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
       if (saved && Array.isArray(saved.ings)) {
-        return { ...DEFAULT_STATE, ...saved };
+        return { ...DEFAULT_STATE, ...saved, auditLog: pruneAuditLog(saved.auditLog) };
       }
     } catch {}
     return DEFAULT_STATE;
@@ -144,7 +275,13 @@ export function AppProvider({ children }) {
 
   const updateState = (updater) => {
     setState((prev) => {
-      const next = typeof updater === 'function' ? updater(prev) : updater;
+      const rawNext = typeof updater === 'function' ? updater(prev) : updater;
+      const newLogs = detectAuditEntries(prev, rawNext);
+      const baseLog = Array.isArray(rawNext.auditLog) ? rawNext.auditLog : prev.auditLog || [];
+      const next = {
+        ...rawNext,
+        auditLog: pruneAuditLog([...newLogs, ...baseLog]),
+      };
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
       } catch {}
@@ -155,6 +292,11 @@ export function AppProvider({ children }) {
       }
       return next;
     });
+  };
+
+  const clearAuditLog = () => {
+    updateState((prev) => ({ ...prev, auditLog: [] }));
+    showToast('Historial de cambios vaciado');
   };
 
   const pullCloud = async (activeUser) => {
@@ -172,7 +314,7 @@ export function AppProvider({ children }) {
         return;
       }
       if (data?.app_state?.ings) {
-        const merged = { ...DEFAULT_STATE, ...data.app_state };
+        const merged = { ...DEFAULT_STATE, ...data.app_state, auditLog: pruneAuditLog(data.app_state.auditLog) };
         const { nextState, count } = sweepExpiredToLosses(merged);
         setState(nextState);
         try {
@@ -300,6 +442,7 @@ export function AppProvider({ children }) {
         downloadBackup,
         restoreBackupFile,
         exportCSV,
+        clearAuditLog,
         showToast,
       }}
     >
