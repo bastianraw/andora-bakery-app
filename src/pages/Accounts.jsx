@@ -22,6 +22,45 @@ import {
   ClipboardList,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+
+function getLinkedRestockItems(entry, ings) {
+  if (!entry) return [];
+  if (Array.isArray(entry.restockItems) && entry.restockItems.length > 0) {
+    return entry.restockItems;
+  }
+  const concept = String(entry.concept || '');
+  const prefixMatch = concept.match(/^(?:Re-stock(?:\s*\(\d+\))?|Compra):\s*(.+)$/i);
+  if (!prefixMatch) return [];
+
+  const body = prefixMatch[1].replace(/…$/, '');
+  const parts = body.split(/,\s*/);
+  const found = [];
+
+  parts.forEach((part) => {
+    const m = part.trim().match(/^(.+?)\s*\(([\d.,]+)\s*([a-zA-Z]+)\)$/);
+    if (!m) return;
+    const rawName = m[1].trim().toLowerCase();
+    let qty = parseFloat(m[2].replace(',', '.'));
+    const parsedUnit = m[3].trim();
+    if (!(qty > 0)) return;
+
+    const ing = (ings || []).find((i) => i.name.trim().toLowerCase() === rawName);
+    if (!ing) return;
+
+    if (ing.unit === 'g' && parsedUnit.toLowerCase() === 'kg') qty *= 1000;
+    else if (ing.unit === 'ml' && parsedUnit.toLowerCase() === 'l') qty *= 1000;
+    else if (ing.unit === 'cm' && parsedUnit.toLowerCase() === 'm') qty *= 100;
+
+    found.push({
+      id: ing.id,
+      name: ing.name,
+      qty: +qty.toFixed(2),
+      unit: ing.unit || parsedUnit,
+    });
+  });
+
+  return found;
+}
 import MonthPicker from '../components/MonthPicker';
 import {
   PAY_METHODS,
@@ -252,19 +291,52 @@ export default function Accounts({ onBackToHub }) {
         let nextRecipes = prev.recipes;
         let nextIngs = prev.ings;
         let nextCaja = prev.caja;
+        let nextFin = (prev.fin || []).filter((f) => f.id !== item.id);
 
-        if (item.type === 'in' && item.items?.length) {
-          nextRecipes = prev.recipes.map((r) => {
-            const match = item.items.find((it) => it.rid === r.id);
-            return match ? { ...r, pt: +((r.pt || 0) + match.q).toFixed(2) } : r;
-          });
+        if (item.type === 'in') {
+          if (item.items?.length) {
+            nextRecipes = prev.recipes.map((r) => {
+              const match = item.items.find((it) => it.rid === r.id);
+              return match ? { ...r, pt: +((r.pt || 0) + match.q).toFixed(2) } : r;
+            });
+          }
+          // Si es un cobro parcial/final, restaurar el saldo pendiente en la venta principal
+          if (item.parentSaleId) {
+            nextFin = nextFin.map((f) =>
+              f.id === item.parentSaleId
+                ? { ...f, remaining: +((+f.remaining || 0) + (+item.amount || 0)).toFixed(2) }
+                : f
+            );
+          } else {
+            // Si es una venta principal, eliminar también sus cobros parciales asociados
+            nextFin = nextFin.filter((f) => f.parentSaleId !== item.id);
+          }
         }
-        if (item.type === 'out' && item.fromCaja > 0) {
-          nextCaja = {
-            ...(prev.caja || { asignado: 0, disponible: 0 }),
-            disponible: +((prev.caja?.disponible || 0) + item.fromCaja).toFixed(2),
-          };
+
+        if (item.type === 'out') {
+          if (item.fromCaja > 0) {
+            nextCaja = {
+              ...(prev.caja || { asignado: 0, disponible: 0 }),
+              disponible: +((prev.caja?.disponible || 0) + item.fromCaja).toFixed(2),
+            };
+          }
+          // Si era un gasto de re-stock/compra, descontar esos insumos del inventario
+          const linkedRestock = getLinkedRestockItems(item, prev.ings);
+          if (linkedRestock.length > 0) {
+            const deductById = new Map();
+            linkedRestock.forEach((ri) => {
+              deductById.set(ri.id, (deductById.get(ri.id) || 0) + (+ri.qty || 0));
+            });
+            nextIngs = (prev.ings || []).map((ing) => {
+              if (!deductById.has(ing.id)) return ing;
+              return {
+                ...ing,
+                stock: Math.max(0, +((ing.stock || 0) - deductById.get(ing.id)).toFixed(2)),
+              };
+            });
+          }
         }
+
         if (item.type === 'loss' && item.ls) {
           if (item.ls.k === 'p') {
             nextRecipes = prev.recipes.map((r) =>
@@ -282,10 +354,10 @@ export default function Accounts({ onBackToHub }) {
           recipes: nextRecipes,
           ings: nextIngs,
           caja: nextCaja,
-          fin: (prev.fin || []).filter((f) => f.id !== item.id),
+          fin: nextFin,
         };
       });
-      showToast('Movimiento eliminado');
+      showToast('Movimiento eliminado y saldos actualizados');
     }
 
     setConfirmDelete(null);

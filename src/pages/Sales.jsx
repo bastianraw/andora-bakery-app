@@ -239,15 +239,29 @@ export default function Sales({ autoOpen, onAutoOpened }) {
           return match ? { ...r, pt: +((r.pt || 0) + match.q).toFixed(2) } : r;
         });
       }
+
+      let nextFin = (prev.fin || []).filter((f) => f.id !== sale.id);
+      if (sale.parentSaleId) {
+        // Si se elimina un cobro parcial/final, restaurar el saldo pendiente de la venta original
+        nextFin = nextFin.map((f) =>
+          f.id === sale.parentSaleId
+            ? { ...f, remaining: +((+f.remaining || 0) + (+sale.amount || 0)).toFixed(2) }
+            : f
+        );
+      } else {
+        // Si se elimina la venta principal, eliminar también sus cobros parciales asociados
+        nextFin = nextFin.filter((f) => f.parentSaleId !== sale.id);
+      }
+
       return {
         ...prev,
         recipes: nextRecipes,
-        fin: (prev.fin || []).filter((f) => f.id !== sale.id),
+        fin: nextFin,
       };
     });
     setConfirmDelete(null);
     setDetailSale(null);
-    showToast('Venta eliminada');
+    showToast(sale.parentSaleId ? 'Cobro eliminado y saldo pendiente restaurado' : 'Venta eliminada');
   };
 
   const monthSales = (state.fin || [])

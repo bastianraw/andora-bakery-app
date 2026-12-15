@@ -519,10 +519,13 @@ export default function RecipeEditor({
       ...JSON.parse(JSON.stringify(draft)),
       id: 'r' + uid(),
       name: `${draft.name || 'Receta'} (copia)`,
+      pt: 0,
+      exp: '',
       merma: Math.max(0, +draft.merma || 0),
       lines: (draft.lines || []).map((l) => ({
         i: l.i,
         q: Math.max(0, +l.q || 0),
+        ...(l.sec ? { sec: l.sec } : {}),
       })),
       empLines: (draft.empLines || []).map((l) => ({
         i: l.i,

@@ -267,6 +267,7 @@ export default function Orders({ autoOpen, onAutoOpened, onOpenCustomers, onGoPr
         isRecipeMode && form.st !== 'ent' && form.st !== 'listo'
           ? true
           : false;
+      const shouldDeductNew = isStockMode && !!selectedRec && form.st !== 'ent';
 
       updateState((prev) => {
         let nextCustomers = [...(prev.customers || [])];
@@ -276,6 +277,27 @@ export default function Orders({ autoOpen, onAutoOpened, onOpenCustomers, onGoPr
           nextCustomers = nextCustomers.map((c) =>
             c.id === resolvedCustomerId ? { ...c, frequent: true, phone: custPhone || c.phone } : c
           );
+        }
+
+        // Reconciliar stock reservado (devolver lo anterior si aplicaba y descontar lo nuevo)
+        let nextRecipes = (prev.recipes || []).map((r) => ({ ...r }));
+        const hadDeducted =
+          editingOrder.stockDeducted &&
+          editingOrder.st !== 'ent' &&
+          editingOrder.recipeId &&
+          (+editingOrder.qty || 0) > 0;
+
+        if (hadDeducted) {
+          const oldRec = nextRecipes.find((r) => r.id === editingOrder.recipeId);
+          if (oldRec) {
+            oldRec.pt = +((+oldRec.pt || 0) + (+editingOrder.qty || 0)).toFixed(2);
+          }
+        }
+        if (shouldDeductNew) {
+          const newRec = nextRecipes.find((r) => r.id === selectedRec.id);
+          if (newRec) {
+            newRec.pt = Math.max(0, +((+newRec.pt || 0) - qtyNum).toFixed(2));
+          }
         }
 
         const nextOrders = (prev.orders || []).map((o) =>
@@ -297,12 +319,14 @@ export default function Orders({ autoOpen, onAutoOpened, onOpenCustomers, onGoPr
                 recipeName: selectedRec ? selectedRec.name : '',
                 qty: selectedRec ? qtyNum : null,
                 needsPrep: nextNeedsPrep,
+                stockDeducted: shouldDeductNew || (editingOrder.stockDeducted && form.st === 'ent'),
               }
             : o
         );
 
         return {
           ...prev,
+          recipes: nextRecipes,
           customers: nextCustomers,
           orders: nextOrders,
         };
@@ -506,6 +530,13 @@ export default function Orders({ autoOpen, onAutoOpened, onOpenCustomers, onGoPr
   };
 
   const executeDelete = (order) => {
+    const linkedSaleIds = new Set(
+      [
+        ...(order.payments || []).map((p) => p.saleId),
+        order.sale,
+      ].filter(Boolean)
+    );
+
     updateState((prev) => {
       let nextRecipes = prev.recipes;
       // Si se había descontado de stock listo y aún no estaba entregado, devolvemos el stock
@@ -516,15 +547,27 @@ export default function Orders({ autoOpen, onAutoOpened, onOpenCustomers, onGoPr
             : r
         );
       }
+
+      // Eliminar también los adelantos/abonos de este pedido registrados en Finanzas
+      const nextFin =
+        linkedSaleIds.size > 0
+          ? (prev.fin || []).filter((f) => !linkedSaleIds.has(f.id) && !linkedSaleIds.has(f.parentSaleId))
+          : prev.fin || [];
+
       return {
         ...prev,
         recipes: nextRecipes,
+        fin: nextFin,
         orders: (prev.orders || []).filter((o) => o.id !== order.id),
       };
     });
     setConfirmDelete(null);
     setDetailOrderId(null);
-    showToast('Pedido eliminado');
+    showToast(
+      linkedSaleIds.size > 0
+        ? 'Pedido y sus abonos eliminados'
+        : 'Pedido eliminado'
+    );
   };
 
   const allOrders = state.orders || [];
