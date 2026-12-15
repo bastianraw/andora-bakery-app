@@ -246,18 +246,18 @@ input[type='checkbox']:focus-visible {
 
 .nav-bar {
   pointer-events: auto;
-  max-width: 520px;
+  max-width: 540px;
   margin: 0 auto;
-  height: 64px;
+  height: 76px;
   display: grid;
-  grid-template-columns: 1fr 1fr 68px 1fr 1fr;
+  grid-template-columns: 1fr 1fr 78px 1fr 1fr;
   align-items: center;
   background: rgba(255, 255, 255, 0.95);
   backdrop-filter: blur(16px);
   border: 1px solid var(--line);
-  border-radius: 22px;
+  border-radius: 26px;
   box-shadow: var(--shadow-float);
-  padding: 0 6px;
+  padding: 0 8px;
 }
 
 .nav-btn {
@@ -268,10 +268,10 @@ input[type='checkbox']:focus-visible {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 3px;
-  height: 50px;
-  border-radius: 16px;
-  font-size: 11px;
+  gap: 4px;
+  height: 62px;
+  border-radius: 18px;
+  font-size: 12px;
   font-weight: 400;
   cursor: pointer;
 }
@@ -285,10 +285,10 @@ input[type='checkbox']:focus-visible {
   pointer-events: auto;
   position: absolute;
   left: 50%;
-  bottom: 26px;
+  bottom: 30px;
   transform: translateX(-50%);
-  width: 54px;
-  height: 54px;
+  width: 62px;
+  height: 62px;
   border-radius: 50%;
   border: 0;
   background: var(--acc);
@@ -313,7 +313,7 @@ input[type='checkbox']:focus-visible {
 .plus-stack {
   position: fixed;
   left: 50%;
-  bottom: calc(106px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(118px + env(safe-area-inset-bottom, 0px));
   transform: translateX(-50%);
   width: min(340px, calc(100vw - 28px));
   display: flex;
@@ -382,7 +382,7 @@ input[type='checkbox']:focus-visible {
 .toast {
   position: fixed;
   left: 50%;
-  bottom: 94px;
+  bottom: 106px;
   transform: translateX(-50%);
   background: var(--ink);
   color: var(--bg);
@@ -875,7 +875,7 @@ input[type='checkbox']:focus-visible {
 
 .sticky-bar {
   position: sticky;
-  bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(100px + env(safe-area-inset-bottom, 0px));
   background: rgba(255, 255, 255, 0.96);
   backdrop-filter: blur(14px);
   border: 1.5px solid var(--ink);
