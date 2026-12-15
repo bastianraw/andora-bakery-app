@@ -11,12 +11,16 @@ import {
   RefreshCw,
   LogOut,
   ChevronRight,
+  ChevronUp,
+  ChevronDown,
+  PlusCircle,
   X,
   Check,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { useApp } from '../context/AppContext';
 import { money } from '../lib/helpers';
+import { ALL_QUICK_ACTIONS, DEFAULT_QUICK_ACTION_IDS } from '../components/BottomNav';
 
 export default function Settings() {
   const {
@@ -46,6 +50,12 @@ export default function Settings() {
   const [defSvc, setDefSvc] = useState(String(prefs.defaultSvc ?? 40));
   const [defGan, setDefGan] = useState(String(prefs.defaultGan ?? 60));
 
+  const currentQuickActions =
+    Array.isArray(prefs.quickActions) && prefs.quickActions.length > 0
+      ? prefs.quickActions
+      : DEFAULT_QUICK_ACTION_IDS;
+  const [quickDraft, setQuickDraft] = useState(currentQuickActions);
+
   const openModal = (type) => {
     setUserName(prefs.userName || '');
     setBizName(prefs.bizName || 'Andora Bakery');
@@ -53,7 +63,45 @@ export default function Settings() {
     setCaja(String(state.caja?.disponible || 0));
     setDefSvc(String(prefs.defaultSvc ?? 40));
     setDefGan(String(prefs.defaultGan ?? 60));
+    setQuickDraft(currentQuickActions);
     setModal(type);
+  };
+
+  const toggleQuickAction = (id) => {
+    setQuickDraft((prev) => {
+      if (prev.includes(id)) {
+        if (prev.length <= 1) {
+          showToast('Deja al menos 1 acceso rápido activo');
+          return prev;
+        }
+        return prev.filter((x) => x !== id);
+      }
+      return [...prev, id];
+    });
+  };
+
+  const moveQuickAction = (id, dir) => {
+    setQuickDraft((prev) => {
+      const idx = prev.indexOf(id);
+      const nextIdx = idx + dir;
+      if (idx < 0 || nextIdx < 0 || nextIdx >= prev.length) return prev;
+      const copy = [...prev];
+      const [moved] = copy.splice(idx, 1);
+      copy.splice(nextIdx, 0, moved);
+      return copy;
+    });
+  };
+
+  const saveQuickActions = () => {
+    updateState((prev) => ({
+      ...prev,
+      prefs: {
+        ...(prev.prefs || {}),
+        quickActions: quickDraft.length > 0 ? quickDraft : DEFAULT_QUICK_ACTION_IDS,
+      },
+    }));
+    setModal(null);
+    showToast('Accesos del botón + actualizados');
   };
 
   const handleLogin = async (e) => {
@@ -198,6 +246,16 @@ export default function Settings() {
             <div className="set-title">Valores por defecto en recetas</div>
             <div className="set-sub">Servicios {prefs.defaultSvc ?? 40}% · Ganancia {prefs.defaultGan ?? 60}%</div>
           </div>
+          <ChevronRight size={18} color="var(--mut)" />
+        </button>
+
+        <button className="set-row" onClick={() => openModal('quickActions')}>
+          <span className="set-ico lime"><PlusCircle size={18} /></span>
+          <div className="set-body">
+            <div className="set-title">Accesos rápidos del botón +</div>
+            <div className="set-sub">Elige y ordena los atajos de la barra inferior</div>
+          </div>
+          <span className="set-val">{currentQuickActions.length} activos</span>
           <ChevronRight size={18} color="var(--mut)" />
         </button>
       </div>
@@ -363,6 +421,108 @@ export default function Settings() {
                 <button type="submit" className="btn sm"><Check size={15} /> Guardar</button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {modal === 'quickActions' && (
+        <div className="modal-backdrop" onClick={() => setModal(null)}>
+          <div className="modal-box" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <h3>Accesos del botón +</h3>
+              <button className="icon-btn" onClick={() => setModal(null)}><X size={18} /></button>
+            </div>
+            <p className="page-sub" style={{ marginTop: 0, marginBottom: 12 }}>
+              Activa los accesos que más usas y usa las flechas para ordenarlos.
+            </p>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              {[
+                ...quickDraft.map((id) => ALL_QUICK_ACTIONS.find((a) => a.id === id)).filter(Boolean),
+                ...ALL_QUICK_ACTIONS.filter((a) => !quickDraft.includes(a.id)),
+              ].map((item) => {
+                const activeIdx = quickDraft.indexOf(item.id);
+                const isOn = activeIdx !== -1;
+                const Icon = item.Icon;
+                return (
+                  <div
+                    key={item.id}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 10,
+                      padding: '8px 10px',
+                      borderRadius: 12,
+                      background: isOn ? 'var(--field)' : 'transparent',
+                      border: '1px solid var(--line)',
+                    }}
+                  >
+                    <label
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 10,
+                        flex: 1,
+                        cursor: 'pointer',
+                        color: 'var(--ink)',
+                        fontSize: 13.5,
+                        fontWeight: isOn ? 500 : 400,
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={isOn}
+                        onChange={() => toggleQuickAction(item.id)}
+                      />
+                      <Icon size={16} />
+                      <span>{item.label}</span>
+                    </label>
+
+                    {isOn && (
+                      <div style={{ display: 'flex', gap: 4 }}>
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          style={{ width: 28, height: 28, background: 'var(--card)' }}
+                          disabled={activeIdx === 0}
+                          onClick={() => moveQuickAction(item.id, -1)}
+                          aria-label="Subir"
+                        >
+                          <ChevronUp size={15} />
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          style={{ width: 28, height: 28, background: 'var(--card)' }}
+                          disabled={activeIdx === quickDraft.length - 1}
+                          onClick={() => moveQuickAction(item.id, 1)}
+                          aria-label="Bajar"
+                        >
+                          <ChevronDown size={15} />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginTop: 14 }}>
+              <button
+                type="button"
+                className="btn ghost sm"
+                onClick={() => setQuickDraft(DEFAULT_QUICK_ACTION_IDS)}
+              >
+                Restablecer
+              </button>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button type="button" className="btn ghost sm" onClick={() => setModal(null)}>Cancelar</button>
+                <button type="button" className="btn sm" onClick={saveQuickActions}>
+                  <Check size={15} /> Guardar
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}
