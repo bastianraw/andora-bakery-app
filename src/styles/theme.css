@@ -1124,14 +1124,18 @@ input[type='checkbox']:focus-visible {
 .editor-line:last-child { border-bottom: 0; }
 
 .input-unit { position: relative; }
-.input-unit input {
+.input-unit input,
+.compact-card .input-unit input {
   min-height: 38px;
   height: 38px;
-  padding: 5px 26px 5px 9px;
+  padding: 5px 34px 5px 10px;
   font-size: 16px;
   border-radius: 9px;
 }
-.input-unit.has-prefix input { padding-left: 24px; }
+.input-unit.has-prefix input,
+.compact-card .input-unit.has-prefix input {
+  padding-left: 30px;
+}
 .input-unit .u-pre {
   position: absolute;
   left: 8px;

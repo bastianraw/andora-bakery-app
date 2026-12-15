@@ -143,6 +143,14 @@ export default function Inventory({ onOpenBulk }) {
           amount: expenseAmount,
           payMethod,
           fromCaja: impact?.fromCaja || 0,
+          restockItems: [
+            {
+              id: newItem.id,
+              name: newItem.name,
+              qty: newItem.stock,
+              unit: newItem.unit || 'un',
+            },
+          ],
         });
         if (impact?.fromCaja > 0) {
           nextCaja = { ...nextCaja, disponible: impact.newCaja };
@@ -235,6 +243,14 @@ export default function Inventory({ onOpenBulk }) {
           amount: payAmount,
           payMethod: buyForm.payMethod,
           fromCaja: impact?.fromCaja || 0,
+          restockItems: [
+            {
+              id: item.id,
+              name: item.name,
+              qty,
+              unit: item.unit || 'un',
+            },
+          ],
         });
         if (impact?.fromCaja > 0) {
           nextCaja = { ...nextCaja, disponible: impact.newCaja };

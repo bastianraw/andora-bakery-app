@@ -123,6 +123,7 @@ export default function BulkPurchase({ onDone }) {
       const nextIngs = prev.ings.map((i) => ({ ...i }));
       const shopIdsToClear = new Set();
       const summaryNames = [];
+      const restockItems = [];
 
       validRows.forEach((r) => {
         const u = UNIT_INFO[r.unit] || UNIT_INFO.un;
@@ -136,9 +137,16 @@ export default function BulkPurchase({ onDone }) {
           existing.stock = +((existing.stock || 0) + qty).toFixed(2);
           if (unitPrice > 0) existing.price = unitPrice;
           if (r.exp) existing.exp = r.exp;
+          restockItems.push({
+            id: existing.id,
+            name: existing.name,
+            qty,
+            unit: existing.unit || r.unit || 'un',
+          });
         } else {
+          const newId = 'i' + uid();
           nextIngs.push({
-            id: 'i' + uid(),
+            id: newId,
             name: r.name,
             kind: r.kind || 'ing',
             unit: r.unit || 'un',
@@ -146,6 +154,12 @@ export default function BulkPurchase({ onDone }) {
             stock: qty,
             min: 0,
             exp: r.exp || '',
+          });
+          restockItems.push({
+            id: newId,
+            name: r.name,
+            qty,
+            unit: r.unit || 'un',
           });
         }
       });
@@ -169,6 +183,7 @@ export default function BulkPurchase({ onDone }) {
           amount: finalExpense,
           payMethod,
           fromCaja: impact?.fromCaja || 0,
+          restockItems,
         });
         if (impact?.fromCaja > 0) {
           nextCaja = { ...nextCaja, disponible: impact.newCaja };

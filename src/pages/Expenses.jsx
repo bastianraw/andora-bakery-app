@@ -2,7 +2,48 @@ import { useEffect, useState } from 'react';
 import { Plus, X, Trash2, Check, AlertTriangle, ChevronRight } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import MonthPicker from '../components/MonthPicker';
-import { PAY_METHODS, calcCajaImpact, money, today, uid, formatDateTime } from '../lib/helpers';
+import { PAY_METHODS, calcCajaImpact, formatQty, money, today, uid, formatDateTime } from '../lib/helpers';
+
+// Obtiene los insumos vinculados a un gasto de re-stock (incluye soporte para registros anteriores)
+function getLinkedRestockItems(entry, ings) {
+  if (!entry) return [];
+  if (Array.isArray(entry.restockItems) && entry.restockItems.length > 0) {
+    return entry.restockItems;
+  }
+  const concept = String(entry.concept || '');
+  const prefixMatch = concept.match(/^(?:Re-stock(?:\s*\(\d+\))?|Compra):\s*(.+)$/i);
+  if (!prefixMatch) return [];
+
+  const body = prefixMatch[1].replace(/…$/, '');
+  const parts = body.split(/,\s*/);
+  const found = [];
+
+  parts.forEach((part) => {
+    const m = part.trim().match(/^(.+?)\s*\(([\d.,]+)\s*([a-zA-Z]+)\)$/);
+    if (!m) return;
+    const rawName = m[1].trim().toLowerCase();
+    let qty = parseFloat(m[2].replace(',', '.'));
+    const parsedUnit = m[3].trim();
+    if (!(qty > 0)) return;
+
+    const ing = (ings || []).find((i) => i.name.trim().toLowerCase() === rawName);
+    if (!ing) return;
+
+    // Convertir unidades escaladas (kg -> g, L -> ml, m -> cm) si aplica
+    if (ing.unit === 'g' && parsedUnit.toLowerCase() === 'kg') qty *= 1000;
+    else if (ing.unit === 'ml' && parsedUnit.toLowerCase() === 'l') qty *= 1000;
+    else if (ing.unit === 'cm' && parsedUnit.toLowerCase() === 'm') qty *= 100;
+
+    found.push({
+      id: ing.id,
+      name: ing.name,
+      qty: +qty.toFixed(2),
+      unit: ing.unit || parsedUnit,
+    });
+  });
+
+  return found;
+}
 
 export default function Expenses({ autoOpen, onAutoOpened }) {
   const { state, updateState, showToast } = useApp();
@@ -88,20 +129,47 @@ export default function Expenses({ autoOpen, onAutoOpened }) {
   };
 
   const executeDelete = (item) => {
-    updateState((prev) => ({
-      ...prev,
-      fin: (prev.fin || []).filter((f) => f.id !== item.id),
-      caja:
-        item.fromCaja > 0
-          ? {
-              ...(prev.caja || { asignado: 0, disponible: 0 }),
-              disponible: +((prev.caja?.disponible || 0) + item.fromCaja).toFixed(2),
-            }
-          : prev.caja,
-    }));
+    const linkedItems = getLinkedRestockItems(item, state.ings);
+
+    updateState((prev) => {
+      let nextIngs = prev.ings || [];
+      if (linkedItems.length > 0) {
+        const deductById = new Map();
+        linkedItems.forEach((ri) => {
+          deductById.set(ri.id, (deductById.get(ri.id) || 0) + (+ri.qty || 0));
+        });
+        nextIngs = nextIngs.map((ing) => {
+          if (!deductById.has(ing.id)) return ing;
+          const nextStock = Math.max(0, +((ing.stock || 0) - deductById.get(ing.id)).toFixed(2));
+          return { ...ing, stock: nextStock };
+        });
+      }
+
+      return {
+        ...prev,
+        ings: nextIngs,
+        fin: (prev.fin || []).filter((f) => f.id !== item.id),
+        caja:
+          item.fromCaja > 0
+            ? {
+                ...(prev.caja || { asignado: 0, disponible: 0 }),
+                disponible: +((prev.caja?.disponible || 0) + item.fromCaja).toFixed(2),
+              }
+            : prev.caja,
+      };
+    });
+
     setConfirmDelete(null);
     setDetailExp(null);
-    showToast(item.fromCaja > 0 ? 'Gasto eliminado y caja chica restaurada' : 'Gasto eliminado');
+    if (linkedItems.length > 0 && item.fromCaja > 0) {
+      showToast('Re-stock eliminado, inventario y caja chica actualizados');
+    } else if (linkedItems.length > 0) {
+      showToast('Re-stock eliminado y restado del inventario');
+    } else if (item.fromCaja > 0) {
+      showToast('Gasto eliminado y caja chica restaurada');
+    } else {
+      showToast('Gasto eliminado');
+    }
   };
 
   const monthFin = (state.fin || []).filter((f) => (f.date || '').startsWith(month));
@@ -239,6 +307,23 @@ export default function Expenses({ autoOpen, onAutoOpened }) {
                 <strong style={{ color: 'var(--warn)' }}>{money(detailExp.fromCaja)}</strong>
               </div>
             )}
+            {(() => {
+              const linked = getLinkedRestockItems(detailExp, state.ings);
+              if (!linked.length) return null;
+              return (
+                <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid var(--line)' }}>
+                  <div style={{ fontSize: 12, color: 'var(--mut)', marginBottom: 6 }}>
+                    Insumos de este re-stock (se restarán del inventario si eliminas este gasto):
+                  </div>
+                  {linked.map((ri, idx) => (
+                    <div key={`${ri.id}-${idx}`} className="sum-row" style={{ padding: '4px 0' }}>
+                      <span>{ri.name}</span>
+                      <strong>{formatQty(ri.qty, ri.unit)}</strong>
+                    </div>
+                  ))}
+                </div>
+              );
+            })()}
 
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginTop: 16 }}>
               <button type="button" className="btn danger sm" onClick={() => setConfirmDelete(detailExp)}>
@@ -265,6 +350,7 @@ export default function Expenses({ autoOpen, onAutoOpened }) {
             <p style={{ fontSize: 13.5, marginTop: 0, color: 'var(--ink-soft)' }}>
               ¿Seguro que deseas eliminar <strong>{confirmDelete.concept}</strong> ({money(confirmDelete.amount)})? Esta acción no se puede deshacer.
               {confirmDelete.fromCaja > 0 && ' El monto descontado de tu caja chica será restaurado.'}
+              {getLinkedRestockItems(confirmDelete, state.ings).length > 0 && ' También se restarán del inventario las cantidades agregadas en este re-stock.'}
             </p>
             <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 14 }}>
               <button type="button" className="btn ghost sm" onClick={() => setConfirmDelete(null)}>Cancelar</button>

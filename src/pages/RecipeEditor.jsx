@@ -9,6 +9,7 @@ import {
   Trash2,
   X,
   Camera,
+  Search,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import {
@@ -20,6 +21,129 @@ import {
 } from '../lib/helpers';
 
 const DEFAULT_CATS = ['Galletas', 'Tortas y pies', 'Postres'];
+
+function SearchableItemPicker({ items, placeholder, createLabel, onSelect, onCreateNew }) {
+  const [query, setQuery] = useState('');
+  const [open, setOpen] = useState(false);
+
+  const q = query.trim().toLowerCase();
+  const filtered = q
+    ? items.filter((i) => i.name.toLowerCase().includes(q))
+    : items;
+
+  return (
+    <div style={{ position: 'relative', marginTop: 8 }}>
+      <div style={{ position: 'relative' }}>
+        <input
+          type="text"
+          value={query}
+          placeholder={placeholder}
+          onFocus={() => setOpen(true)}
+          onBlur={() => setTimeout(() => setOpen(false), 160)}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setOpen(true);
+          }}
+          style={{ paddingRight: 36 }}
+        />
+        <Search
+          size={16}
+          style={{
+            position: 'absolute',
+            right: 11,
+            top: '50%',
+            transform: 'translateY(-50%)',
+            color: 'var(--mut)',
+            pointerEvents: 'none',
+          }}
+        />
+      </div>
+
+      {open && (
+        <div
+          style={{
+            position: 'absolute',
+            left: 0,
+            right: 0,
+            top: 'calc(100% + 4px)',
+            background: 'var(--card)',
+            border: '1px solid var(--line)',
+            borderRadius: 'var(--radius-md)',
+            boxShadow: 'var(--shadow-float)',
+            maxHeight: 220,
+            overflowY: 'auto',
+            zIndex: 25,
+          }}
+        >
+          <button
+            type="button"
+            onMouseDown={(e) => {
+              e.preventDefault();
+              setOpen(false);
+              setQuery('');
+              onCreateNew();
+            }}
+            style={{
+              width: '100%',
+              textAlign: 'left',
+              padding: '10px 12px',
+              border: 0,
+              borderBottom: '1px solid var(--line)',
+              background: 'var(--field)',
+              color: 'var(--ink)',
+              font: 'inherit',
+              fontSize: 13,
+              fontWeight: 500,
+              cursor: 'pointer',
+            }}
+          >
+            {createLabel}
+          </button>
+
+          {filtered.length === 0 ? (
+            <div style={{ padding: '10px 12px', fontSize: 13, color: 'var(--mut)' }}>
+              No se encontraron resultados.
+            </div>
+          ) : (
+            filtered.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  onSelect(item.id);
+                  setQuery('');
+                  setOpen(false);
+                }}
+                style={{
+                  width: '100%',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: 8,
+                  textAlign: 'left',
+                  padding: '10px 12px',
+                  border: 0,
+                  borderBottom: '1px solid var(--line)',
+                  background: 'transparent',
+                  color: 'var(--ink)',
+                  font: 'inherit',
+                  fontSize: 13.5,
+                  cursor: 'pointer',
+                }}
+              >
+                <span>{item.name}</span>
+                <span style={{ fontSize: 12, color: 'var(--mut)', flex: 'none' }}>
+                  ({item.unit})
+                </span>
+              </button>
+            ))
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export default function RecipeEditor({
   initialRecipe,
@@ -582,12 +706,13 @@ export default function RecipeEditor({
                 />
               </label>
               <label className="field-label">
-                Tajadas
+                Porciones / Tajadas
                 <input
                   type="number"
                   step="1"
                   min="1"
-                  value={draft.slices || 8}
+                  placeholder="8"
+                  value={draft.slices ?? ''}
                   onChange={(e) =>
                     setDraft({ ...draft, slices: e.target.value })
                   }
@@ -683,19 +808,13 @@ export default function RecipeEditor({
         {ingOpen && (
           <div style={{ marginTop: 8 }}>
             {renderLines('lines', draft.lines)}
-            <select
-              value=""
-              style={{ marginTop: 8 }}
-              onChange={(e) => handleSelectItem('lines', e.target.value, 'ing')}
-            >
-              <option value="">+ Agregar ingrediente...</option>
-              <option value="__new__">✦ Crear ingrediente nuevo...</option>
-              {availIngs.map((i) => (
-                <option key={i.id} value={i.id}>
-                  {i.name} ({i.unit})
-                </option>
-              ))}
-            </select>
+            <SearchableItemPicker
+              items={availIngs}
+              placeholder="+ Buscar y agregar ingrediente..."
+              createLabel="✦ Crear ingrediente nuevo..."
+              onSelect={(id) => handleSelectItem('lines', id, 'ing')}
+              onCreateNew={() => handleSelectItem('lines', '__new__', 'ing')}
+            />
           </div>
         )}
       </div>
@@ -723,21 +842,13 @@ export default function RecipeEditor({
               producir).
             </p>
             {renderLines('empLines', draft.empLines)}
-            <select
-              value=""
-              style={{ marginTop: 8 }}
-              onChange={(e) =>
-                handleSelectItem('empLines', e.target.value, 'pack')
-              }
-            >
-              <option value="">+ Agregar empaque del inventario...</option>
-              <option value="__new__">✦ Crear empaque nuevo...</option>
-              {availPacks.map((i) => (
-                <option key={i.id} value={i.id}>
-                  {i.name} ({i.unit})
-                </option>
-              ))}
-            </select>
+            <SearchableItemPicker
+              items={availPacks}
+              placeholder="+ Buscar y agregar empaque..."
+              createLabel="✦ Crear empaque nuevo..."
+              onSelect={(id) => handleSelectItem('empLines', id, 'pack')}
+              onCreateNew={() => handleSelectItem('empLines', '__new__', 'pack')}
+            />
 
             {isMold && (
               <div
@@ -751,21 +862,13 @@ export default function RecipeEditor({
                   Empaquetado por tajada (opcional)
                 </strong>
                 {renderLines('sliceEmpLines', draft.sliceEmpLines || [])}
-                <select
-                  value=""
-                  style={{ marginTop: 8 }}
-                  onChange={(e) =>
-                    handleSelectItem('sliceEmpLines', e.target.value, 'pack')
-                  }
-                >
-                  <option value="">+ Agregar empaque por tajada...</option>
-                  <option value="__new__">✦ Crear empaque nuevo...</option>
-                  {availSlicePacks.map((i) => (
-                    <option key={i.id} value={i.id}>
-                      {i.name} ({i.unit})
-                    </option>
-                  ))}
-                </select>
+                <SearchableItemPicker
+                  items={availSlicePacks}
+                  placeholder="+ Buscar empaque por tajada..."
+                  createLabel="✦ Crear empaque nuevo..."
+                  onSelect={(id) => handleSelectItem('sliceEmpLines', id, 'pack')}
+                  onCreateNew={() => handleSelectItem('sliceEmpLines', '__new__', 'pack')}
+                />
               </div>
             )}
           </div>
