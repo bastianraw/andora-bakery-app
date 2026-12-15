@@ -16,6 +16,7 @@ import {
   PlusCircle,
   History,
   Trash2,
+  AlertTriangle,
   X,
   Check,
 } from 'lucide-react';
@@ -40,7 +41,8 @@ export default function Settings() {
 
   const fileRef = useRef(null);
   const [modal, setModal] = useState(null);
-  const [historyCat, setHistoryCat] = useState('Todos'); // null | 'auth' | 'profile' | 'biz' | 'finance' | 'kitchen'
+  const [historyCat, setHistoryCat] = useState('Todos');
+  const [confirmClearHistory, setConfirmClearHistory] = useState(false); // null | 'auth' | 'profile' | 'biz' | 'finance' | 'kitchen'
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
@@ -606,7 +608,7 @@ export default function Settings() {
                   <button
                     type="button"
                     className="btn danger sm"
-                    onClick={clearAuditLog}
+                    onClick={() => setConfirmClearHistory(true)}
                   >
                     <Trash2 size={14} /> Vaciar historial
                   </button>
@@ -619,6 +621,37 @@ export default function Settings() {
           </div>
         );
       })()}
+
+      {confirmClearHistory && (
+        <div className="modal-backdrop" onClick={() => setConfirmClearHistory(false)}>
+          <div className="modal-box" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <h3 style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--bad)' }}>
+                <AlertTriangle size={18} /> Vaciar historial
+              </h3>
+              <button className="icon-btn" onClick={() => setConfirmClearHistory(false)}><X size={18} /></button>
+            </div>
+            <p style={{ fontSize: 13.5, marginTop: 0, color: 'var(--ink-soft)' }}>
+              ¿Seguro que deseas vaciar todo el historial de cambios? Esta acción no se puede deshacer.
+            </p>
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 14 }}>
+              <button type="button" className="btn ghost sm" onClick={() => setConfirmClearHistory(false)}>
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className="btn danger sm"
+                onClick={() => {
+                  clearAuditLog();
+                  setConfirmClearHistory(false);
+                }}
+              >
+                <Trash2 size={14} /> Sí, vaciar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

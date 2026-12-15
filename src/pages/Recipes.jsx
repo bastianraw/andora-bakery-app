@@ -17,7 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { calcRecipe, formatQty, initials, money, recipeCategory } from '../lib/helpers';
+import { calcRecipe, formatQty, fromSubRecipeId, initials, isSubRecipeId, money, recipeCategory } from '../lib/helpers';
 import RecipeEditor from './RecipeEditor';
 
 const MULS = [0.5, 1, 2, 3];
@@ -64,7 +64,14 @@ export default function Recipes({
     const idSet = new Set(ids);
     updateState((prev) => ({
       ...prev,
-      recipes: prev.recipes.filter((r) => !idSet.has(r.id)),
+      recipes: prev.recipes
+        .filter((r) => !idSet.has(r.id))
+        .map((r) => ({
+          ...r,
+          lines: (r.lines || []).filter(
+            (l) => !(isSubRecipeId(l.i) && idSet.has(fromSubRecipeId(l.i)))
+          ),
+        })),
     }));
     setConfirmDeleteOpen(false);
     setSelectedIds([]);
@@ -144,7 +151,7 @@ export default function Recipes({
   }
 
   if (activeRecipe) {
-    const c = calcRecipe(activeRecipe, state.ings);
+    const c = calcRecipe(activeRecipe, state.ings, {}, state.recipes);
     const unitName = activeRecipe.mode === 'mold' ? 'molde(s)' : 'un.';
 
     return (
@@ -238,6 +245,20 @@ export default function Recipes({
                       {sec.name}
                     </div>
                     {secLines.map((l, idx) => {
+                      if (isSubRecipeId(l.i)) {
+                        const sub = state.recipes.find((r) => r.id === fromSubRecipeId(l.i));
+                        if (!sub) return null;
+                        const uTxt = sub.mode === 'mold' ? 'molde(s)' : 'un';
+                        return (
+                          <div key={`${sec.id}-${idx}`} className="ing-line">
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                              {sub.name}
+                              <span className="tag lime">Receta base</span>
+                            </span>
+                            <strong>{formatQty((+l.q || 0) * mul, uTxt)}</strong>
+                          </div>
+                        );
+                      }
                       const item = state.ings.find((x) => x.id === l.i);
                       if (!item) return null;
                       return (
@@ -252,6 +273,20 @@ export default function Recipes({
               })
             ) : (
               activeRecipe.lines.map((l, idx) => {
+                if (isSubRecipeId(l.i)) {
+                  const sub = state.recipes.find((r) => r.id === fromSubRecipeId(l.i));
+                  if (!sub) return null;
+                  const uTxt = sub.mode === 'mold' ? 'molde(s)' : 'un';
+                  return (
+                    <div key={idx} className="ing-line">
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                        {sub.name}
+                        <span className="tag lime">Receta base</span>
+                      </span>
+                      <strong>{formatQty((+l.q || 0) * mul, uTxt)}</strong>
+                    </div>
+                  );
+                }
                 const item = state.ings.find((x) => x.id === l.i);
                 if (!item) return null;
                 return (
@@ -384,7 +419,7 @@ export default function Recipes({
           <p className="page-sub" style={{ padding: 16, margin: 0 }}>No hay recetas con ese filtro.</p>
         ) : (
           filtered.map((r) => {
-            const c = calcRecipe(r, state.ings);
+            const c = calcRecipe(r, state.ings, {}, state.recipes);
             const isSel = selectedIds.includes(r.id);
             const isDragging = draggingId === r.id;
 

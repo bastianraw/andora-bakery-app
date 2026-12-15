@@ -113,12 +113,84 @@ export const stockStatus = (item) => {
   return { code: 'ok', label: 'OK' };
 };
 
-export const calcRecipe = (recipe, ings = [], priceOverrides = {}) => {
+export const isSubRecipeId = (id) => String(id || '').startsWith('sub:');
+export const toSubRecipeId = (rid) => `sub:${rid}`;
+export const fromSubRecipeId = (id) => String(id || '').replace(/^sub:/, '');
+
+/**
+ * Desglosa recursivamente todos los insumos y empaques requeridos para hornear `batches` lotes
+ * de una receta, expandiendo cualquier sub-receta (`sub:<recipeId>`) en sus ingredientes base.
+ * Retorna Map<ingId, totalQty>.
+ */
+export const expandRecipeRequirements = (
+  recipe,
+  batches = 1,
+  allRecipes = [],
+  includeEmp = true,
+  visited = new Set()
+) => {
+  const map = new Map();
+  if (!recipe || !(batches > 0)) return map;
+
+  const recMap = new Map((allRecipes || []).map((r) => [r.id, r]));
+  const nextVisited = new Set(visited);
+  if (recipe.id) nextVisited.add(recipe.id);
+
+  const linesToProcess = includeEmp
+    ? [...(recipe.lines || []), ...(recipe.empLines || [])]
+    : [...(recipe.lines || [])];
+
+  linesToProcess.forEach((l) => {
+    const q = (Number(l.q) || 0) * batches;
+    if (!(q > 0) || !l.i) return;
+
+    if (isSubRecipeId(l.i)) {
+      const subId = fromSubRecipeId(l.i);
+      if (nextVisited.has(subId)) return; // Prevenir ciclos
+      const subRec = recMap.get(subId);
+      if (!subRec) return;
+      const subYield = Math.max(0.01, Number(subRec.units) || 1);
+      const subBatches = q / subYield;
+      // En sub-recetas solo expandimos sus ingredientes (y sub-sub-recetas), no empaques de venta final
+      const subMap = expandRecipeRequirements(subRec, subBatches, allRecipes, false, nextVisited);
+      subMap.forEach((subQty, ingId) => {
+        map.set(ingId, (map.get(ingId) || 0) + subQty);
+      });
+    } else {
+      map.set(l.i, (map.get(l.i) || 0) + q);
+    }
+  });
+
+  return map;
+};
+
+export const calcRecipe = (
+  recipe,
+  ings = [],
+  priceOverrides = {},
+  allRecipes = [],
+  visited = new Set()
+) => {
   const ingMap = new Map(ings.map((i) => [i.id, i]));
+  const recMap = new Map((allRecipes || []).map((r) => [r.id, r]));
+  const nextVisited = new Set(visited);
+  if (recipe?.id) nextVisited.add(recipe.id);
+
   const costLines = (lines = []) =>
     lines.reduce((acc, l) => {
-      const item = ingMap.get(l.i);
       const q = Number(l.q) || 0;
+      if (!(q > 0) || !l.i) return acc;
+
+      if (isSubRecipeId(l.i)) {
+        const subId = fromSubRecipeId(l.i);
+        if (nextVisited.has(subId)) return acc;
+        const subRec = recMap.get(subId);
+        if (!subRec) return acc;
+        const subCalc = calcRecipe(subRec, ings, priceOverrides, allRecipes, nextVisited);
+        return acc + q * (subCalc.costUnit || 0);
+      }
+
+      const item = ingMap.get(l.i);
       const unitPrice =
         priceOverrides && priceOverrides[l.i] !== undefined
           ? Number(priceOverrides[l.i]) || 0

@@ -247,8 +247,16 @@ export function AppProvider({ children }) {
   const [user, setUser] = useState(null);
   const [syncStatus, setSyncStatus] = useState('local');
   const [toastMsg, setToastMsg] = useState('');
+  const [cloudConflict, setCloudConflict] = useState(null); // { remoteUpdatedAt, pendingLocal }
   const syncTimer = useRef(null);
   const toastTimer = useRef(null);
+  const lastCloudUpdatedAt = useRef(null);
+  const hasUnsyncedLocal = useRef(false);
+  const userRef = useRef(null);
+
+  useEffect(() => {
+    userRef.current = user;
+  }, [user]);
 
   const showToast = (msg) => {
     setToastMsg(msg);
@@ -256,18 +264,56 @@ export function AppProvider({ children }) {
     toastTimer.current = setTimeout(() => setToastMsg(''), 2800);
   };
 
-  const pushCloud = async (activeUser, dataToSave) => {
+  const saveLocalSafe = (data) => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    } catch {
+      showToast('Aviso: almacenamiento local lleno (reduce fotos pesadas)');
+    }
+  };
+
+  const pushCloud = async (activeUser, dataToSave, forceOverwrite = false) => {
     if (!activeUser) return;
     try {
+      // Verificar si otro dispositivo guardó algo más reciente antes de sobrescribir
+      if (!forceOverwrite && lastCloudUpdatedAt.current) {
+        const { data: meta, error: metaErr } = await supabase
+          .from('user_app_data')
+          .select('updated_at')
+          .eq('user_id', activeUser.id)
+          .maybeSingle();
+
+        if (!metaErr && meta?.updated_at) {
+          const remoteMs = Date.parse(meta.updated_at);
+          const knownMs = Date.parse(lastCloudUpdatedAt.current);
+          if (remoteMs > knownMs + 1000) {
+            setSyncStatus('conflict');
+            setCloudConflict({
+              remoteUpdatedAt: meta.updated_at,
+              pendingLocal: dataToSave,
+            });
+            return;
+          }
+        }
+      }
+
+      const nextIso = new Date().toISOString();
       const { error } = await supabase.from('user_app_data').upsert(
         {
           user_id: activeUser.id,
           app_state: dataToSave,
-          updated_at: new Date().toISOString(),
+          updated_at: nextIso,
         },
         { onConflict: 'user_id' }
       );
-      setSyncStatus(error ? 'offline' : 'synced');
+      if (error) {
+        setSyncStatus('offline');
+      } else {
+        lastCloudUpdatedAt.current = nextIso;
+        hasUnsyncedLocal.current = false;
+        setCloudConflict(null);
+        setSyncStatus('synced');
+      }
     } catch {
       setSyncStatus('offline');
     }
@@ -282,13 +328,13 @@ export function AppProvider({ children }) {
         ...rawNext,
         auditLog: pruneAuditLog([...newLogs, ...baseLog]),
       };
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-      } catch {}
-      if (user) {
+      saveLocalSafe(next);
+      hasUnsyncedLocal.current = true;
+      const activeUser = userRef.current;
+      if (activeUser) {
         setSyncStatus('syncing');
         clearTimeout(syncTimer.current);
-        syncTimer.current = setTimeout(() => pushCloud(user, next), 500);
+        syncTimer.current = setTimeout(() => pushCloud(activeUser, next, false), 550);
       }
       return next;
     });
@@ -299,13 +345,13 @@ export function AppProvider({ children }) {
     showToast('Historial de cambios vaciado');
   };
 
-  const pullCloud = async (activeUser) => {
+  const pullCloud = async (activeUser, silent = false) => {
     if (!activeUser) return;
-    setSyncStatus('syncing');
+    if (!silent) setSyncStatus('syncing');
     try {
       const { data, error } = await supabase
         .from('user_app_data')
-        .select('app_state')
+        .select('app_state, updated_at')
         .eq('user_id', activeUser.id)
         .maybeSingle();
 
@@ -313,30 +359,60 @@ export function AppProvider({ children }) {
         setSyncStatus('offline');
         return;
       }
+
       if (data?.app_state?.ings) {
-        const merged = { ...DEFAULT_STATE, ...data.app_state, auditLog: pruneAuditLog(data.app_state.auditLog) };
+        // Si es chequeo silencioso al volver a la pestaña y la nube no cambió, no pisar nada
+        if (
+          silent &&
+          lastCloudUpdatedAt.current &&
+          data.updated_at &&
+          Date.parse(data.updated_at) <= Date.parse(lastCloudUpdatedAt.current) + 500
+        ) {
+          setSyncStatus('synced');
+          return;
+        }
+
+        // Si había cambios locales sin subir y la nube también cambió, avisar conflicto
+        if (
+          silent &&
+          hasUnsyncedLocal.current &&
+          lastCloudUpdatedAt.current &&
+          data.updated_at &&
+          Date.parse(data.updated_at) > Date.parse(lastCloudUpdatedAt.current) + 1000
+        ) {
+          setSyncStatus('conflict');
+          setCloudConflict((prev) => prev || { remoteUpdatedAt: data.updated_at, pendingLocal: state });
+          return;
+        }
+
+        lastCloudUpdatedAt.current = data.updated_at || new Date().toISOString();
+        hasUnsyncedLocal.current = false;
+        setCloudConflict(null);
+
+        const merged = {
+          ...DEFAULT_STATE,
+          ...data.app_state,
+          auditLog: pruneAuditLog(data.app_state.auditLog),
+        };
         const { nextState, count } = sweepExpiredToLosses(merged);
         setState(nextState);
-        try {
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(nextState));
-        } catch {}
+        saveLocalSafe(nextState);
+
         if (count > 0) {
-          await pushCloud(activeUser, nextState);
+          await pushCloud(activeUser, nextState, true);
           showToast(`${count} vencido(s) pasaron automáticamente a Mermas`);
         } else {
           setSyncStatus('synced');
-          showToast('Datos sincronizados desde la nube');
+          if (!silent) showToast('Datos sincronizados desde la nube');
         }
       } else {
         const { nextState, count } = sweepExpiredToLosses(state);
         if (count > 0) {
           setState(nextState);
-          try {
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(nextState));
-          } catch {}
+          saveLocalSafe(nextState);
           showToast(`${count} vencido(s) pasaron automáticamente a Mermas`);
         }
-        await pushCloud(activeUser, nextState);
+        await pushCloud(activeUser, nextState, true);
       }
     } catch {
       setSyncStatus('offline');
@@ -371,6 +447,34 @@ export function AppProvider({ children }) {
     });
 
     return () => listener.subscription.unsubscribe();
+  }, []);
+
+  // Sincronización automática al volver a abrir la app/pestaña o recuperar internet
+  useEffect(() => {
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible' && userRef.current && !hasUnsyncedLocal.current) {
+        pullCloud(userRef.current, true);
+      }
+    };
+    const handleOnline = () => {
+      const activeUser = userRef.current;
+      if (!activeUser) return;
+      if (hasUnsyncedLocal.current) {
+        setState((cur) => {
+          pushCloud(activeUser, cur, false);
+          return cur;
+        });
+      } else {
+        pullCloud(activeUser, true);
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('online', handleOnline);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('online', handleOnline);
+    };
   }, []);
 
   const downloadBackup = () => {
@@ -447,6 +551,43 @@ export function AppProvider({ children }) {
       }}
     >
       {children}
+      {cloudConflict && (
+        <div className="modal-backdrop" style={{ zIndex: 70 }}>
+          <div className="modal-box" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <h3 style={{ color: 'var(--warn)' }}>Datos nuevos en otro dispositivo</h3>
+            </div>
+            <p style={{ fontSize: 13.5, marginTop: 0, color: 'var(--ink-soft)' }}>
+              Se detectaron cambios más recientes guardados en la nube desde otro teléfono o computadora.
+              Para evitar sobrescribir el inventario o las ventas por accidente, elige qué versión conservar:
+            </p>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 14 }}>
+              <button
+                type="button"
+                className="btn full"
+                onClick={() => {
+                  hasUnsyncedLocal.current = false;
+                  setCloudConflict(null);
+                  if (userRef.current) pullCloud(userRef.current, false);
+                }}
+              >
+                Traer los datos recientes de la nube (recomendado)
+              </button>
+              <button
+                type="button"
+                className="btn ghost sm full"
+                onClick={() => {
+                  const localData = cloudConflict.pendingLocal || state;
+                  setCloudConflict(null);
+                  if (userRef.current) pushCloud(userRef.current, localData, true);
+                }}
+              >
+                Conservar lo que tengo en esta pantalla y sobrescribir nube
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {toastMsg && <div className="toast">{toastMsg}</div>}
     </AppContext.Provider>
   );

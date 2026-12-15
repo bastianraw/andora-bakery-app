@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Plus, X, Trash2, CheckSquare, Square, PackagePlus } from 'lucide-react';
+import { Plus, X, Trash2, CheckSquare, Square, PackagePlus, AlertTriangle } from 'lucide-react';
+import SearchSelect from '../components/SearchSelect';
 import { useApp } from '../context/AppContext';
 import { formatQty, uid } from '../lib/helpers';
 
@@ -8,6 +9,7 @@ export default function ShoppingList({ onOpenBulk }) {
   const list = state.shoppingList || [];
 
   const [addOpen, setAddOpen] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(null);
   const [addMode, setAddMode] = useState('existing');
   const [addForm, setAddForm] = useState({ itemId: '', name: '', unit: 'g', kind: 'ing', qty: '' });
 
@@ -29,11 +31,13 @@ export default function ShoppingList({ onOpenBulk }) {
     }));
   };
 
-  const removeItem = (id) => {
+  const executeRemoveItem = (entry) => {
     updateState((prev) => ({
       ...prev,
-      shoppingList: (prev.shoppingList || []).filter((x) => x.id !== id),
+      shoppingList: (prev.shoppingList || []).filter((x) => x.id !== entry.id),
     }));
+    setConfirmDelete(null);
+    showToast('Producto quitado de la lista');
   };
 
   const openAdd = () => {
@@ -162,7 +166,7 @@ export default function ShoppingList({ onOpenBulk }) {
                 <button
                   className="icon-btn"
                   style={{ width: 30, height: 30 }}
-                  onClick={() => removeItem(entry.id)}
+                  onClick={() => setConfirmDelete(entry)}
                   aria-label="Quitar"
                 >
                   <Trash2 size={14} />
@@ -212,23 +216,22 @@ export default function ShoppingList({ onOpenBulk }) {
 
             <form onSubmit={handleAdd}>
               {addMode === 'existing' ? (
-                <label className="field-label">
+                <div className="field-label">
                   Producto
-                  <select
+                  <SearchSelect
+                    style={{ marginTop: 3 }}
                     value={addForm.itemId}
-                    onChange={(e) => setAddForm({ ...addForm, itemId: e.target.value })}
-                    required
-                  >
-                    <option value="">Selecciona un insumo o empaque...</option>
-                    {[...state.ings]
+                    placeholder="Buscar insumo o empaque..."
+                    options={[...state.ings]
                       .sort((a, b) => a.name.localeCompare(b.name))
-                      .map((i) => (
-                        <option key={i.id} value={i.id}>
-                          {i.name} ({i.unit}) — stock: {formatQty(i.stock, i.unit)}
-                        </option>
-                      ))}
-                  </select>
-                </label>
+                      .map((i) => ({
+                        value: i.id,
+                        label: `${i.name} (${i.unit})`,
+                        sub: `stock: ${formatQty(i.stock, i.unit)}`,
+                      }))}
+                    onChange={(val) => setAddForm({ ...addForm, itemId: val })}
+                  />
+                </div>
               ) : (
                 <>
                   <label className="field-label">
@@ -279,6 +282,28 @@ export default function ShoppingList({ onOpenBulk }) {
                 <button type="submit" className="btn sm">Agregar</button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {confirmDelete && (
+        <div className="modal-backdrop" onClick={() => setConfirmDelete(null)}>
+          <div className="modal-box" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <h3 style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--bad)' }}>
+                <AlertTriangle size={18} /> Quitar de la lista
+              </h3>
+              <button className="icon-btn" onClick={() => setConfirmDelete(null)}><X size={18} /></button>
+            </div>
+            <p style={{ fontSize: 13.5, marginTop: 0, color: 'var(--ink-soft)' }}>
+              ¿Seguro que deseas eliminar <strong>{confirmDelete.name}</strong> de tu lista de compras? Esta acción no se puede deshacer.
+            </p>
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 14 }}>
+              <button type="button" className="btn ghost sm" onClick={() => setConfirmDelete(null)}>Cancelar</button>
+              <button type="button" className="btn danger sm" onClick={() => executeRemoveItem(confirmDelete)}>
+                <Trash2 size={14} /> Sí, eliminar
+              </button>
+            </div>
           </div>
         </div>
       )}

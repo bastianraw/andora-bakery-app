@@ -13,6 +13,7 @@ import {
   Minus,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import SearchSelect from '../components/SearchSelect';
 import { calcRecipe, formatDateShort, money, today } from '../lib/helpers';
 
 const addDays = (dateStr, days) => {
@@ -36,11 +37,11 @@ export default function Produced({ onGoProduce }) {
 
   // Modal editar un producto terminado existente
   const [editing, setEditing] = useState(null);
-  const [editForm, setEditForm] = useState({ pt: '0', exp: '' });
+  const [editForm, setEditForm] = useState({ pt: '0', prepDate: '', exp: '' });
 
   // Modal agregar stock manualmente a una receta
   const [addOpen, setAddOpen] = useState(false);
-  const [addForm, setAddForm] = useState({ rid: '', qty: '1', exp: addDays(today(), 5) });
+  const [addForm, setAddForm] = useState({ rid: '', qty: '1', prepDate: today(), exp: addDays(today(), 5) });
 
   // Confirmación segura para vaciar/borrar stock producido
   const [confirmClear, setConfirmClear] = useState(null);
@@ -56,7 +57,7 @@ export default function Produced({ onGoProduce }) {
   const totalUnits = +ptList.reduce((acc, r) => acc + (+r.pt || 0), 0).toFixed(2);
   const totalSaleValue = +ptList
     .reduce((acc, r) => {
-      const c = calcRecipe(r, state.ings);
+      const c = calcRecipe(r, state.ings, {}, state.recipes);
       return acc + (+r.pt || 0) * (c.priceUnit || 0);
     }, 0)
     .toFixed(2);
@@ -64,6 +65,7 @@ export default function Produced({ onGoProduce }) {
   const openEdit = (recipe) => {
     setEditForm({
       pt: String(+(+recipe.pt || 0).toFixed(2)),
+      prepDate: recipe.prepDate || '',
       exp: recipe.exp || '',
     });
     setEditing(recipe);
@@ -73,24 +75,30 @@ export default function Produced({ onGoProduce }) {
     e.preventDefault();
     if (!editing) return;
     const nextPt = Math.max(0, +(+editForm.pt || 0).toFixed(2));
-    const nextExp = nextPt > 0 ? editForm.exp || '' : '';
+    // Si pone 0, pedir confirmación explícita de borrado
+    if (nextPt <= 0) {
+      setConfirmClear(editing);
+      return;
+    }
+    const nextExp = editForm.exp || '';
+    const nextPrep = editForm.prepDate || '';
 
     updateState((prev) => ({
       ...prev,
       recipes: (prev.recipes || []).map((r) =>
-        r.id === editing.id ? { ...r, pt: nextPt, exp: nextExp } : r
+        r.id === editing.id ? { ...r, pt: nextPt, prepDate: nextPrep, exp: nextExp } : r
       ),
     }));
 
     setEditing(null);
-    showToast(nextPt > 0 ? 'Stock producido actualizado' : 'Stock retirado de Producido');
+    showToast('Stock producido actualizado');
   };
 
   const executeClearStock = (recipe) => {
     updateState((prev) => ({
       ...prev,
       recipes: (prev.recipes || []).map((r) =>
-        r.id === recipe.id ? { ...r, pt: 0, exp: '' } : r
+        r.id === recipe.id ? { ...r, pt: 0, prepDate: '', exp: '' } : r
       ),
     }));
     setConfirmClear(null);
@@ -105,6 +113,7 @@ export default function Produced({ onGoProduce }) {
     setAddForm({
       rid: state.recipes[0]?.id || '',
       qty: '1',
+      prepDate: today(),
       exp: addDays(today(), 5),
     });
     setAddOpen(true);
@@ -124,6 +133,7 @@ export default function Produced({ onGoProduce }) {
           ? {
               ...r,
               pt: +((+r.pt || 0) + qty).toFixed(2),
+              prepDate: addForm.prepDate || r.prepDate || today(),
               exp: addForm.exp || r.exp || '',
             }
           : r
@@ -205,7 +215,7 @@ export default function Produced({ onGoProduce }) {
           filteredPt.map((r) => {
             const expInfo = getExpBadge(r.exp);
             const expired = r.exp && r.exp < today();
-            const c = calcRecipe(r, state.ings);
+            const c = calcRecipe(r, state.ings, {}, state.recipes);
             const unitTxt = r.mode === 'mold' ? 'molde(s)' : 'un.';
 
             return (
@@ -216,7 +226,7 @@ export default function Produced({ onGoProduce }) {
                 <div className="row-main">
                   <div className="row-title">{r.name}</div>
                   <div className="row-sub">
-                    {expInfo ? expInfo.label : 'Sin fecha de vencimiento'}
+                    {r.prepDate ? `Prep. ${formatDateShort(r.prepDate)} · ` : ''}{expInfo ? expInfo.label : 'Sin vencimiento'}
                     {c.priceUnit > 0 ? ` · ${money(c.priceUnit)}/${r.mode === 'mold' ? 'molde' : 'un.'}` : ''}
                   </div>
                   <div className="tag-row">
@@ -288,14 +298,24 @@ export default function Produced({ onGoProduce }) {
                 </div>
               </div>
 
-              <label className="field-label">
-                Fecha de vencimiento (opcional)
-                <input
-                  type="date"
-                  value={editForm.exp}
-                  onChange={(e) => setEditForm({ ...editForm, exp: e.target.value })}
-                />
-              </label>
+              <div className="grid-2">
+                <label className="field-label">
+                  Fecha de preparación
+                  <input
+                    type="date"
+                    value={editForm.prepDate}
+                    onChange={(e) => setEditForm({ ...editForm, prepDate: e.target.value })}
+                  />
+                </label>
+                <label className="field-label">
+                  Fecha de vencimiento (opc.)
+                  <input
+                    type="date"
+                    value={editForm.exp}
+                    onChange={(e) => setEditForm({ ...editForm, exp: e.target.value })}
+                  />
+                </label>
+              </div>
 
               {editForm.exp && (
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11.5, color: 'var(--mut)', marginTop: -4, marginBottom: 10 }}>
@@ -349,30 +369,40 @@ export default function Produced({ onGoProduce }) {
               Suma producto ya horneado sin descontar insumos (si quieres descontar insumos, usa <strong>Registrar producción</strong> en Cocina).
             </p>
             <form onSubmit={handleAddStock}>
-              <label className="field-label">
+              <div className="field-label">
                 Receta / producto
-                <select
+                <SearchSelect
+                  style={{ marginTop: 3 }}
                   value={addForm.rid}
-                  onChange={(e) => setAddForm({ ...addForm, rid: e.target.value })}
-                >
-                  {(state.recipes || []).map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {r.name} {(+r.pt || 0) > 0 ? `(actual: ${r.pt})` : ''}
-                    </option>
-                  ))}
-                </select>
+                  placeholder="Buscar receta..."
+                  options={(state.recipes || []).map((r) => ({
+                    value: r.id,
+                    label: r.name,
+                    sub: (+r.pt || 0) > 0 ? `actual: ${r.pt}` : '',
+                  }))}
+                  onChange={(val) => setAddForm({ ...addForm, rid: val })}
+                />
+              </div>
+
+              <label className="field-label">
+                Cantidad a sumar
+                <input
+                  type="number"
+                  step="any"
+                  min="0.1"
+                  value={addForm.qty}
+                  onChange={(e) => setAddForm({ ...addForm, qty: e.target.value })}
+                  required
+                />
               </label>
 
               <div className="grid-2">
                 <label className="field-label">
-                  Cantidad a sumar
+                  Fecha de preparación
                   <input
-                    type="number"
-                    step="any"
-                    min="0.1"
-                    value={addForm.qty}
-                    onChange={(e) => setAddForm({ ...addForm, qty: e.target.value })}
-                    required
+                    type="date"
+                    value={addForm.prepDate}
+                    onChange={(e) => setAddForm({ ...addForm, prepDate: e.target.value })}
                   />
                 </label>
                 <label className="field-label">

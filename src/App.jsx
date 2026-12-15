@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   BookOpen,
   ClipboardCheck,
@@ -61,12 +61,57 @@ function AppContent() {
   const [openSaleNow, setOpenSaleNow] = useState(false);
   const [openExpNow, setOpenExpNow] = useState(false);
   const [openOrderNow, setOpenOrderNow] = useState(false);
+  const isPoppingHistory = useRef(false);
+
+  const pushNavHistory = (nextTab, nextSub) => {
+    if (isPoppingHistory.current) return;
+    try {
+      const cur = window.history.state;
+      if (cur && cur.tab === nextTab && (cur.sub || null) === (nextSub || null)) return;
+      window.history.pushState({ tab: nextTab, sub: nextSub || null }, '');
+    } catch {}
+  };
+
+  useEffect(() => {
+    try {
+      window.history.replaceState({ tab: 'home', sub: null }, '');
+    } catch {}
+
+    const onPopState = (e) => {
+      const st = e.state;
+      if (st && st.tab) {
+        isPoppingHistory.current = true;
+        setTab(st.tab);
+        setSub(st.sub || null);
+        setTargetRecipeId(null);
+        window.scrollTo(0, 0);
+        setTimeout(() => {
+          isPoppingHistory.current = false;
+        }, 0);
+      } else {
+        // Si ya estaba en la raíz pero dentro de otra pestaña, volver a Inicio antes de salir
+        setSub((curSub) => {
+          if (curSub) {
+            try {
+              window.history.pushState({ tab, sub: null }, '');
+            } catch {}
+            return null;
+          }
+          return curSub;
+        });
+      }
+    };
+
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
 
   const navigate = (nextTab, nextSub = null, recipeId = null) => {
     let resolvedTab = nextTab;
     if (resolvedTab === 'ops') {
       resolvedTab = STOCK_SUBS.has(nextSub) ? 'stock' : 'fin';
     }
+    pushNavHistory(resolvedTab, nextSub);
     setTab(resolvedTab);
     setSub(nextSub);
     setTargetRecipeId(recipeId);
@@ -74,9 +119,16 @@ function AppContent() {
   };
 
   const handleTabChange = (nextTab) => {
+    pushNavHistory(nextTab, null);
     setTab(nextTab);
     setSub(null);
     setTargetRecipeId(null);
+    window.scrollTo(0, 0);
+  };
+
+  const openSub = (nextSub) => {
+    pushNavHistory(tab, nextSub);
+    setSub(nextSub);
     window.scrollTo(0, 0);
   };
 
@@ -143,7 +195,7 @@ function AppContent() {
     : 'Modo local · Toca para iniciar sesión en Ajustes';
 
   const BackToHub = ({ label }) => (
-    <button className="back-btn" onClick={() => setSub(null)}>
+    <button className="back-btn" onClick={() => navigate(tab, null)}>
       <ChevronLeft size={15} /> {label}
     </button>
   );
@@ -198,7 +250,7 @@ function AppContent() {
           <p className="page-sub">Del ingrediente al postre, todo calculado.</p>
 
           <div className="list-card">
-            <button className="set-row" onClick={() => setSub('recipes')}>
+            <button className="set-row" onClick={() => openSub('recipes')}>
               <span className="set-ico"><BookOpen size={18} /></span>
               <div className="set-body">
                 <div className="set-title">Recetas</div>
@@ -220,7 +272,7 @@ function AppContent() {
               <ChevronRight size={17} color="var(--mut)" />
             </button>
 
-            <button className="set-row" onClick={() => setSub('orders')}>
+            <button className="set-row" onClick={() => openSub('orders')}>
               <span className="set-ico"><ShoppingBag size={18} /></span>
               <div className="set-body">
                 <div className="set-title">Pedidos</div>
@@ -231,7 +283,7 @@ function AppContent() {
               <ChevronRight size={17} color="var(--mut)" />
             </button>
 
-            <button className="set-row" onClick={() => setSub('calc')}>
+            <button className="set-row" onClick={() => openSub('calc')}>
               <span className="set-ico lime"><CalcIcon size={18} /></span>
               <div className="set-body">
                 <div className="set-title">Calculadora de precios</div>
@@ -240,7 +292,7 @@ function AppContent() {
               <ChevronRight size={17} color="var(--mut)" />
             </button>
 
-            <button className="set-row" onClick={() => setSub('loss')}>
+            <button className="set-row" onClick={() => openSub('loss')}>
               <span className="set-ico amber"><Trash2 size={18} /></span>
               <div className="set-body">
                 <div className="set-title">Mermas</div>
@@ -287,7 +339,7 @@ function AppContent() {
 
                 {/* Otros pedidos activos */}
                 {otherActiveOrders.slice(0, 3).map((o) => (
-                  <button key={o.id} className="list-row" onClick={() => setSub('orders')}>
+                  <button key={o.id} className="list-row" onClick={() => openSub('orders')}>
                     <span className="set-ico"><Clock size={17} /></span>
                     <div className="row-main">
                       <div className="row-title">{o.desc} — {o.cust}</div>
@@ -344,7 +396,7 @@ function AppContent() {
           initialRecipeId={targetRecipeId}
           onClearInitialRecipe={() => setTargetRecipeId(null)}
           onPrepare={(rid) => openProductionFor(rid, null)}
-          onBackToHub={() => setSub(null)}
+          onBackToHub={() => navigate(tab, null)}
         />
       )}
 
@@ -396,7 +448,7 @@ function AppContent() {
           <p className="page-sub">Stock, insumos y compras para tu cocina.</p>
 
           <div className="list-card">
-            <button className="set-row" onClick={() => setSub('inv')}>
+            <button className="set-row" onClick={() => openSub('inv')}>
               <span className="set-ico green"><Boxes size={18} /></span>
               <div className="set-body">
                 <div className="set-title">Inventario</div>
@@ -407,7 +459,7 @@ function AppContent() {
               <ChevronRight size={17} color="var(--mut)" />
             </button>
 
-            <button className="set-row" onClick={() => setSub('produced')}>
+            <button className="set-row" onClick={() => openSub('produced')}>
               <span className="set-ico amber"><CakeSlice size={18} /></span>
               <div className="set-body">
                 <div className="set-title">Producido</div>
@@ -420,7 +472,7 @@ function AppContent() {
               <ChevronRight size={17} color="var(--mut)" />
             </button>
 
-            <button className="set-row" onClick={() => setSub('bulk')}>
+            <button className="set-row" onClick={() => openSub('bulk')}>
               <span className="set-ico"><PackagePlus size={18} /></span>
               <div className="set-body">
                 <div className="set-title">Compra en lote (Re-stock)</div>
@@ -429,7 +481,7 @@ function AppContent() {
               <ChevronRight size={17} color="var(--mut)" />
             </button>
 
-            <button className="set-row" onClick={() => setSub('shop')}>
+            <button className="set-row" onClick={() => openSub('shop')}>
               <span className="set-ico lime"><ShoppingCart size={18} /></span>
               <div className="set-body">
                 <div className="set-title">Lista de compras</div>
@@ -446,7 +498,7 @@ function AppContent() {
       {tab === 'stock' && sub === 'inv' && (
         <>
           <BackToHub label="Almacén" />
-          <Inventory onOpenBulk={() => setSub('bulk')} />
+          <Inventory onOpenBulk={() => openSub('bulk')} />
         </>
       )}
 
@@ -460,14 +512,14 @@ function AppContent() {
       {tab === 'stock' && sub === 'bulk' && (
         <>
           <BackToHub label="Almacén" />
-          <BulkPurchase onDone={() => setSub('inv')} />
+          <BulkPurchase onDone={() => openSub('inv')} />
         </>
       )}
 
       {tab === 'stock' && sub === 'shop' && (
         <>
           <BackToHub label="Almacén" />
-          <ShoppingList onOpenBulk={() => setSub('bulk')} />
+          <ShoppingList onOpenBulk={() => openSub('bulk')} />
         </>
       )}
 
@@ -478,7 +530,7 @@ function AppContent() {
           <p className="page-sub">Ventas, gastos, cuentas y clientes del día a día.</p>
 
           <div className="list-card">
-            <button className="set-row" onClick={() => setSub('sales')}>
+            <button className="set-row" onClick={() => openSub('sales')}>
               <span className="set-ico green"><Receipt size={18} /></span>
               <div className="set-body">
                 <div className="set-title">Ventas</div>
@@ -487,7 +539,7 @@ function AppContent() {
               <ChevronRight size={17} color="var(--mut)" />
             </button>
 
-            <button className="set-row" onClick={() => setSub('exp')}>
+            <button className="set-row" onClick={() => openSub('exp')}>
               <span className="set-ico red"><Wallet size={18} /></span>
               <div className="set-body">
                 <div className="set-title">Gastos</div>
@@ -496,7 +548,7 @@ function AppContent() {
               <ChevronRight size={17} color="var(--mut)" />
             </button>
 
-            <button className="set-row" onClick={() => setSub('accounts')}>
+            <button className="set-row" onClick={() => openSub('accounts')}>
               <span className="set-ico"><Landmark size={18} /></span>
               <div className="set-body">
                 <div className="set-title">Cuentas y saldos</div>
@@ -505,7 +557,7 @@ function AppContent() {
               <ChevronRight size={17} color="var(--mut)" />
             </button>
 
-            <button className="set-row" onClick={() => setSub('customers')}>
+            <button className="set-row" onClick={() => openSub('customers')}>
               <span className="set-ico lime"><Users size={18} /></span>
               <div className="set-body">
                 <div className="set-title">Clientes y deudores</div>
@@ -534,11 +586,11 @@ function AppContent() {
       )}
 
       {tab === 'fin' && sub === 'accounts' && (
-        <Accounts onBackToHub={() => setSub(null)} />
+        <Accounts onBackToHub={() => navigate(tab, null)} />
       )}
 
       {tab === 'fin' && sub === 'customers' && (
-        <Customers onBackToHub={() => setSub(null)} />
+        <Customers onBackToHub={() => navigate(tab, null)} />
       )}
 
       {/* AJUSTES (accesible desde el avatar superior derecho) */}

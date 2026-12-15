@@ -12,11 +12,16 @@ import {
   Search,
   GripVertical,
   Plus,
+  AlertTriangle,
+  Layers,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import {
   UNIT_INFO,
   calcRecipe,
+  isSubRecipeId,
+  toSubRecipeId,
+  fromSubRecipeId,
   compressImage,
   money,
   uid,
@@ -203,6 +208,9 @@ export default function RecipeEditor({
   const [empOpen, setEmpOpen] = useState(false);
   const [draggingLineIdx, setDraggingLineIdx] = useState(null);
   const [dragOverSecId, setDragOverSecId] = useState(null);
+  const [confirmDeleteRecipe, setConfirmDeleteRecipe] = useState(false);
+  const [confirmDeleteSec, setConfirmDeleteSec] = useState(null); // secObj
+  const [confirmRemoveLine, setConfirmRemoveLine] = useState(null); // { field, idx, name }
 
   const [quickItem, setQuickItem] = useState(null);
   const [newItemForm, setNewItemForm] = useState({
@@ -221,7 +229,7 @@ export default function RecipeEditor({
     priceOverrides[id] = Math.max(0, +strVal || 0) / u.priceFactor;
   });
 
-  const c = calcRecipe(draft, state.ings, priceOverrides);
+  const c = calcRecipe(draft, state.ings, priceOverrides, state.recipes);
   const isMold = draft.mode === 'mold';
 
   const getUnitPrice = (item) =>
@@ -542,18 +550,21 @@ export default function RecipeEditor({
   };
 
   const handleDelete = () => {
-    if (
-      !confirm(
-        `¿Eliminar "${
-          draft.name || 'esta receta'
-        }"? Esta acción no se puede deshacer.`
-      )
-    )
-      return;
+    setConfirmDeleteRecipe(true);
+  };
+
+  const executeDeleteRecipe = () => {
+    const subToken = toSubRecipeId(draft.id);
     updateState((prev) => ({
       ...prev,
-      recipes: prev.recipes.filter((r) => r.id !== draft.id),
+      recipes: prev.recipes
+        .filter((r) => r.id !== draft.id)
+        .map((r) => ({
+          ...r,
+          lines: (r.lines || []).filter((l) => l.i !== subToken),
+        })),
     }));
+    setConfirmDeleteRecipe(false);
     showToast('Receta eliminada');
     onDeleted?.();
   };
@@ -562,9 +573,30 @@ export default function RecipeEditor({
   const usedEmpIds = new Set((draft.empLines || []).map((l) => l.i));
   const usedSliceIds = new Set((draft.sliceEmpLines || []).map((l) => l.i));
 
-  const availIngs = state.ings
-    .filter((i) => i.kind !== 'pack' && !usedIngIds.has(i.id))
-    .sort((a, b) => a.name.localeCompare(b.name));
+  // Sub-recetas disponibles (evitando auto-referencia y ciclos directos)
+  const availSubRecipes = (state.recipes || [])
+    .filter((r) => {
+      if (r.id === draft.id) return false;
+      const token = toSubRecipeId(r.id);
+      if (usedIngIds.has(token)) return false;
+      // Evitar ciclo si esa receta ya usa esta receta
+      if ((r.lines || []).some((l) => l.i === toSubRecipeId(draft.id))) return false;
+      return true;
+    })
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map((r) => ({
+      id: toSubRecipeId(r.id),
+      name: `✦ Sub-receta: ${r.name}`,
+      unit: r.mode === 'mold' ? 'molde' : 'un',
+      isSub: true,
+    }));
+
+  const availIngs = [
+    ...availSubRecipes,
+    ...state.ings
+      .filter((i) => i.kind !== 'pack' && !usedIngIds.has(i.id))
+      .sort((a, b) => a.name.localeCompare(b.name)),
+  ];
   const availPacks = state.ings
     .filter((i) => i.kind === 'pack' && !usedEmpIds.has(i.id))
     .sort((a, b) => a.name.localeCompare(b.name));
@@ -573,16 +605,28 @@ export default function RecipeEditor({
     .sort((a, b) => a.name.localeCompare(b.name));
 
   const renderSingleLine = (field, l, idx, draggable = false, secId = '') => {
-    const item = state.ings.find((x) => x.id === l.i);
-    if (!item) return null;
-    const u = UNIT_INFO[item.unit] || UNIT_INFO.un;
-    const unitPrice = getUnitPrice(item);
+    const isSub = isSubRecipeId(l.i);
+    const subRec = isSub
+      ? (state.recipes || []).find((r) => r.id === fromSubRecipeId(l.i))
+      : null;
+    const item = !isSub ? state.ings.find((x) => x.id === l.i) : null;
+    if (!isSub && !item) return null;
+    if (isSub && !subRec) return null;
+
+    const subCalc = isSub
+      ? calcRecipe(subRec, state.ings, priceOverrides, state.recipes)
+      : null;
+    const u = !isSub ? UNIT_INFO[item.unit] || UNIT_INFO.un : null;
+    const unitLabel = isSub ? (subRec.mode === 'mold' ? 'molde' : 'un') : item.unit;
+    const unitPrice = isSub ? subCalc.costUnit || 0 : getUnitPrice(item);
     const subtotal = unitPrice * (+l.q || 0);
+    const displayName = isSub ? subRec.name : item.name;
+    const rowKey = isSub ? `sub-${subRec.id}-${idx}` : `${item.id}-${idx}`;
     const isDragging = draggable && draggingLineIdx === idx;
 
     return (
       <div
-        key={`${item.id}-${idx}`}
+        key={rowKey}
         className="editor-line"
         data-line-idx={draggable ? idx : undefined}
         data-line-sec={draggable ? secId : undefined}
@@ -607,6 +651,7 @@ export default function RecipeEditor({
             display: 'flex',
             alignItems: 'center',
             gap: 6,
+            flexWrap: 'wrap',
           }}
         >
           {draggable && (
@@ -630,58 +675,82 @@ export default function RecipeEditor({
               <GripVertical size={16} />
             </span>
           )}
-          <span style={{ minWidth: 0 }}>{item.name}</span>
+          <span style={{ minWidth: 0 }}>{displayName}</span>
+          {isSub && (
+            <span className="tag lime" style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+              <Layers size={10} /> Receta base
+            </span>
+          )}
         </div>
-            <div className="input-unit el-qty">
-              <input
-                type="number"
-                step="any"
-                min="0"
-                placeholder="0"
-                value={l.q}
-                onChange={(e) => updateLineQty(field, idx, e.target.value)}
-                aria-label="Cantidad"
-              />
-              <span className="u-suf">{item.unit}</span>
-            </div>
-            <div className="input-unit has-prefix el-prc">
-              <span className="u-pre">S/</span>
-              <input
-                type="number"
-                step="any"
-                min="0"
-                placeholder="0"
-                value={getDisplayPrice(item)}
-                onChange={(e) =>
-                  setPriceInputs((prev) => ({
-                    ...prev,
-                    [item.id]: e.target.value,
-                  }))
-                }
-                aria-label={`Precio por ${u.priceUnit}`}
-              />
-              <span className="u-suf">/{u.priceUnit}</span>
-            </div>
-            <div
-              className="el-act"
-              style={{ display: 'flex', alignItems: 'center', gap: 5 }}
-            >
-              <span
-                className="el-sub"
-                style={{
-                  fontWeight: 600,
-                  fontSize: 13,
-                  color: 'var(--ink)',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                {money(subtotal)}
-              </span>
+        <div className="input-unit el-qty">
+          <input
+            type="number"
+            step="any"
+            min="0"
+            placeholder="0"
+            value={l.q}
+            onChange={(e) => updateLineQty(field, idx, e.target.value)}
+            aria-label="Cantidad"
+          />
+          <span className="u-suf">{unitLabel}</span>
+        </div>
+        {isSub ? (
+          <div
+            className="el-prc"
+            style={{
+              fontSize: 12,
+              color: 'var(--mut)',
+              background: 'var(--field)',
+              borderRadius: 9,
+              padding: '7px 10px',
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+            }}
+            title="Costo automático calculado desde la receta base"
+          >
+            {money(unitPrice)} /{unitLabel}
+          </div>
+        ) : (
+          <div className="input-unit has-prefix el-prc">
+            <span className="u-pre">S/</span>
+            <input
+              type="number"
+              step="any"
+              min="0"
+              placeholder="0"
+              value={getDisplayPrice(item)}
+              onChange={(e) =>
+                setPriceInputs((prev) => ({
+                  ...prev,
+                  [item.id]: e.target.value,
+                }))
+              }
+              aria-label={`Precio por ${u.priceUnit}`}
+            />
+            <span className="u-suf">/{u.priceUnit}</span>
+          </div>
+        )}
+        <div
+          className="el-act"
+          style={{ display: 'flex', alignItems: 'center', gap: 5 }}
+        >
+          <span
+            className="el-sub"
+            style={{
+              fontWeight: 600,
+              fontSize: 13,
+              color: 'var(--ink)',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {money(subtotal)}
+          </span>
           <button
             type="button"
             className="icon-btn"
             style={{ width: 28, height: 28 }}
-            onClick={() => removeLine(field, idx)}
+            onClick={() => setConfirmRemoveLine({ field, idx, name: displayName })}
             aria-label="Quitar"
           >
             <X size={13} />
@@ -1076,7 +1145,7 @@ export default function RecipeEditor({
                           type="button"
                           className="icon-btn"
                           style={{ width: 30, height: 30 }}
-                          onClick={() => handleDeleteSection(sec.id)}
+                          onClick={() => setConfirmDeleteSec(sec)}
                           title="Eliminar sección (sus ingredientes se conservan)"
                           aria-label="Eliminar sección"
                         >
@@ -1388,6 +1457,101 @@ export default function RecipeEditor({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Confirmación segura antes de eliminar receta */}
+      {confirmDeleteRecipe && (
+        <div className="modal-backdrop" onClick={() => setConfirmDeleteRecipe(false)}>
+          <div className="modal-box" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <h3 style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--bad)' }}>
+                <AlertTriangle size={18} /> Eliminar receta
+              </h3>
+              <button type="button" className="icon-btn" onClick={() => setConfirmDeleteRecipe(false)}>
+                <X size={18} />
+              </button>
+            </div>
+            <p style={{ fontSize: 13.5, marginTop: 0, color: 'var(--ink-soft)' }}>
+              ¿Seguro que deseas eliminar <strong>{draft.name || 'esta receta'}</strong> permanentemente? Esta acción no se puede deshacer.
+            </p>
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 14 }}>
+              <button type="button" className="btn ghost sm" onClick={() => setConfirmDeleteRecipe(false)}>
+                Cancelar
+              </button>
+              <button type="button" className="btn danger sm" onClick={executeDeleteRecipe}>
+                <Trash2 size={14} /> Sí, eliminar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Confirmación segura antes de eliminar sección */}
+      {confirmDeleteSec && (
+        <div className="modal-backdrop" onClick={() => setConfirmDeleteSec(null)}>
+          <div className="modal-box" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <h3 style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--bad)' }}>
+                <AlertTriangle size={18} /> Eliminar sección
+              </h3>
+              <button type="button" className="icon-btn" onClick={() => setConfirmDeleteSec(null)}>
+                <X size={18} />
+              </button>
+            </div>
+            <p style={{ fontSize: 13.5, marginTop: 0, color: 'var(--ink-soft)' }}>
+              ¿Seguro que deseas eliminar la sección <strong>{confirmDeleteSec.name || 'sin nombre'}</strong>? Sus ingredientes no se perderán (pasarán a la sección principal), pero esta acción no se puede deshacer.
+            </p>
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 14 }}>
+              <button type="button" className="btn ghost sm" onClick={() => setConfirmDeleteSec(null)}>
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className="btn danger sm"
+                onClick={() => {
+                  handleDeleteSection(confirmDeleteSec.id);
+                  setConfirmDeleteSec(null);
+                }}
+              >
+                <Trash2 size={14} /> Sí, eliminar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Confirmación segura antes de quitar un ingrediente/empaque de la receta */}
+      {confirmRemoveLine && (
+        <div className="modal-backdrop" onClick={() => setConfirmRemoveLine(null)}>
+          <div className="modal-box" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <h3 style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--bad)' }}>
+                <AlertTriangle size={18} /> Quitar de la receta
+              </h3>
+              <button type="button" className="icon-btn" onClick={() => setConfirmRemoveLine(null)}>
+                <X size={18} />
+              </button>
+            </div>
+            <p style={{ fontSize: 13.5, marginTop: 0, color: 'var(--ink-soft)' }}>
+              ¿Seguro que deseas quitar <strong>{confirmRemoveLine.name}</strong> de esta receta?
+            </p>
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 14 }}>
+              <button type="button" className="btn ghost sm" onClick={() => setConfirmRemoveLine(null)}>
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className="btn danger sm"
+                onClick={() => {
+                  removeLine(confirmRemoveLine.field, confirmRemoveLine.idx);
+                  setConfirmRemoveLine(null);
+                }}
+              >
+                <Trash2 size={14} /> Sí, quitar
+              </button>
+            </div>
           </div>
         </div>
       )}
