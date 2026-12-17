@@ -420,14 +420,15 @@ input[type='checkbox']:focus-visible {
 
 .home-editorial-phrase {
   font-family: "Newsreader", Georgia, serif;
-  font-size: clamp(37px, 9.8vw, 46px);
+  font-size: clamp(34px, 9vw, 46px);
   font-weight: 400;
-  line-height: 1.08;
+  line-height: 1.1;
   letter-spacing: -0.025em;
   color: var(--ink);
   margin: 0 0 22px;
-  max-width: 100%;
-  text-wrap: pretty;
+  padding-right: 18px;
+  max-width: 15ch;
+  text-wrap: balance;
 }
 .home-editorial-phrase em {
   font-style: italic;
