@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Plus, X, Trash2, Check, Wallet, ChevronRight, AlertTriangle } from 'lucide-react';
+import { Plus, X, Trash2, Check, Wallet, ChevronRight, AlertTriangle, Search, Star } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import MonthPicker from '../components/MonthPicker';
 import { PAY_METHODS, calcRecipe, formatDateTime, money, today, uid } from '../lib/helpers';
@@ -11,6 +11,7 @@ export default function Sales({ autoOpen, onAutoOpened }) {
   const curMonth = today().slice(0, 7);
   const [month, setMonth] = useState(curMonth);
   const [open, setOpen] = useState(false);
+  const [custDropOpen, setCustDropOpen] = useState(false);
 
   // Pop-up de detalle y confirmación de borrado
   const [detailSale, setDetailSale] = useState(null);
@@ -60,7 +61,7 @@ export default function Sales({ autoOpen, onAutoOpened }) {
       setForm((prev) => ({ ...prev, rid: '' }));
       return;
     }
-    const c = calcRecipe(recipe, state.ings);
+    const c = calcRecipe(recipe, state.ings, {}, state.recipes);
     const qty = Math.max(0.1, +form.qty || 1);
     setForm((prev) => ({
       ...prev,
@@ -73,7 +74,7 @@ export default function Sales({ autoOpen, onAutoOpened }) {
   const handleQtyChange = (val) => {
     const recipe = state.recipes.find((r) => r.id === form.rid);
     if (recipe) {
-      const c = calcRecipe(recipe, state.ings);
+      const c = calcRecipe(recipe, state.ings, {}, state.recipes);
       const qty = Math.max(0, +val || 0);
       setForm((prev) => ({
         ...prev,
@@ -278,6 +279,10 @@ export default function Sales({ autoOpen, onAutoOpened }) {
   const previewRem = Math.max(0, +(totalNum - paidNum).toFixed(2));
 
   const readyRecipes = (state.recipes || []).filter((r) => (+r.pt || 0) > 0);
+  const custQuery = (form.customerName || '').trim().toLowerCase();
+  const filteredCustomers = [...(state.customers || [])]
+    .sort((a, b) => (b.frequent ? 1 : 0) - (a.frequent ? 1 : 0) || (a.name || '').localeCompare(b.name || ''))
+    .filter((c) => !custQuery || (c.name || '').toLowerCase().includes(custQuery));
   const selectedReadyRecipe = form.rid ? readyRecipes.find((r) => r.id === form.rid) : null;
 
   // Cobros hijos asociados al detalle seleccionado
@@ -659,20 +664,124 @@ export default function Sales({ autoOpen, onAutoOpened }) {
                 </div>
               )}
 
-              <label className="field-label">
+              <div className="field-label" style={{ position: 'relative' }}>
                 Cliente {isFormCredit || previewRem > 0.01 ? '(recomendado para deuda)' : '(opcional)'}
-                <input
-                  list="sales-customers-list"
-                  value={form.customerName}
-                  onChange={(e) => setForm({ ...form, customerName: e.target.value })}
-                  placeholder="Ej. Ana Torres"
-                />
-                <datalist id="sales-customers-list">
-                  {(state.customers || []).map((c) => (
-                    <option key={c.id} value={c.name} />
-                  ))}
-                </datalist>
-              </label>
+                <div style={{ position: 'relative', marginTop: 3 }}>
+                  <input
+                    type="text"
+                    value={form.customerName}
+                    onFocus={() => setCustDropOpen(true)}
+                    onBlur={() => setTimeout(() => setCustDropOpen(false), 160)}
+                    onChange={(e) => {
+                      setForm({ ...form, customerName: e.target.value });
+                      setCustDropOpen(true);
+                    }}
+                    placeholder="Buscar cliente o escribir nombre..."
+                    style={{ paddingRight: 36 }}
+                    autoComplete="off"
+                  />
+                  {form.customerName ? (
+                    <button
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        setForm({ ...form, customerName: '' });
+                        setCustDropOpen(true);
+                      }}
+                      style={{
+                        position: 'absolute',
+                        right: 8,
+                        top: '50%',
+                        transform: 'translateY(-50%)',
+                        border: 0,
+                        background: 'transparent',
+                        color: 'var(--mut)',
+                        display: 'grid',
+                        placeItems: 'center',
+                        cursor: 'pointer',
+                        padding: 4,
+                      }}
+                      aria-label="Limpiar cliente"
+                    >
+                      <X size={15} />
+                    </button>
+                  ) : (
+                    <Search
+                      size={16}
+                      style={{
+                        position: 'absolute',
+                        right: 11,
+                        top: '50%',
+                        transform: 'translateY(-50%)',
+                        color: 'var(--mut)',
+                        pointerEvents: 'none',
+                      }}
+                    />
+                  )}
+                </div>
+
+                {custDropOpen && (state.customers || []).length > 0 && (
+                  <div
+                    style={{
+                      position: 'absolute',
+                      left: 0,
+                      right: 0,
+                      top: 'calc(100% + 4px)',
+                      background: 'var(--card)',
+                      border: '1px solid var(--line)',
+                      borderRadius: 'var(--radius-md)',
+                      boxShadow: 'var(--shadow-float)',
+                      maxHeight: 200,
+                      overflowY: 'auto',
+                      zIndex: 35,
+                    }}
+                  >
+                    {filteredCustomers.length === 0 ? (
+                      <div style={{ padding: '10px 12px', fontSize: 12.5, color: 'var(--mut)' }}>
+                        Se guardará como cliente nuevo: <strong>{form.customerName}</strong>
+                      </div>
+                    ) : (
+                      filteredCustomers.map((c) => (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onMouseDown={(e) => {
+                            e.preventDefault();
+                            setForm({ ...form, customerName: c.name });
+                            setCustDropOpen(false);
+                          }}
+                          style={{
+                            width: '100%',
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            gap: 8,
+                            textAlign: 'left',
+                            padding: '10px 12px',
+                            border: 0,
+                            borderBottom: '1px solid var(--line)',
+                            background: 'transparent',
+                            color: 'var(--ink)',
+                            font: 'inherit',
+                            fontSize: 13.5,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                            {c.frequent && <Star size={12} fill="var(--ink)" color="var(--ink)" />}
+                            <span>{c.name}</span>
+                          </span>
+                          {c.frequent ? (
+                            <span className="tag lime" style={{ flex: 'none' }}>Frecuente</span>
+                          ) : c.phone ? (
+                            <span style={{ fontSize: 11.5, color: 'var(--mut)', flex: 'none' }}>{c.phone}</span>
+                          ) : null}
+                        </button>
+                      ))
+                    )}
+                  </div>
+                )}
+              </div>
 
               <label className="field-label">
                 Detalle / concepto (opcional)
