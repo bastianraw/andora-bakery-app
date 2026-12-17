@@ -20,7 +20,6 @@ import {
   Flame,
   Plus,
   Wallet,
-  Receipt,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import MonthPicker from '../components/MonthPicker';
@@ -96,6 +95,7 @@ function getLinkedRestockItems(entry, ings) {
 
 export default function FinanceHub({
   initialSection = 'summary', // 'summary' | 'movements' | 'customers'
+  initialMonth = '',
   onOpenNewSale,
   onOpenNewExpense,
 }) {
@@ -116,7 +116,11 @@ export default function FinanceHub({
   const [baseOpen, setBaseOpen] = useState(false);
 
   // Estado de Movimientos
-  const [histMonth, setHistMonth] = useState(curMonth);
+  const [histMonth, setHistMonth] = useState(initialMonth || curMonth);
+
+  useEffect(() => {
+    if (initialMonth) setHistMonth(initialMonth);
+  }, [initialMonth]);
   const [histFilter, setHistFilter] = useState('all');
   const [detailMov, setDetailMov] = useState(null);
   const [confirmDelete, setConfirmDelete] = useState(null);
@@ -741,32 +745,40 @@ export default function FinanceHub({
       {/* ===================== PESTAÑA 2: MOVIMIENTOS ===================== */}
       {section === 'movements' && (
         <div>
-          <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
-            <button type="button" className="btn sm" style={{ flex: 1 }} onClick={() => onOpenNewSale?.()}>
-              <Receipt size={15} /> + Venta
-            </button>
-            <button type="button" className="btn ghost sm" style={{ flex: 1 }} onClick={() => onOpenNewExpense?.()}>
-              <Wallet size={15} /> + Gasto
-            </button>
-          </div>
-
-          <div className="card" style={{ marginBottom: 10 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 10 }}>
+          <div className="card" style={{ marginBottom: 10, padding: '13px 14px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 12 }}>
               <span style={{ fontSize: 12.5, color: 'var(--mut)', fontWeight: 500 }}>Resumen del mes</span>
               <MonthPicker value={histMonth} onChange={setHistMonth} maxMonth={curMonth} />
             </div>
-            <div className="metrics-3" style={{ marginBottom: 0 }}>
-              <div className="metric-box" style={{ background: 'var(--field)', border: 0 }}>
-                <small>Ingresos</small>
-                <strong style={{ color: 'var(--ok)' }}>+{money(histInTotal)}</strong>
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+                borderTop: '1px solid var(--line)',
+                paddingTop: 10,
+              }}
+            >
+              <div style={{ paddingRight: 8 }}>
+                <div style={{ fontSize: 11, color: 'var(--mut)', marginBottom: 2 }}>Ingresos</div>
+                <strong style={{ fontSize: 15, color: 'var(--ok)', whiteSpace: 'nowrap' }}>
+                  +{money(histInTotal)}
+                </strong>
               </div>
-              <div className="metric-box" style={{ background: 'var(--field)', border: 0 }}>
-                <small>Gastos</small>
-                <strong style={{ color: 'var(--bad)' }}>−{money(histOutTotal)}</strong>
+              <div style={{ padding: '0 8px', borderLeft: '1px solid var(--line)' }}>
+                <div style={{ fontSize: 11, color: 'var(--mut)', marginBottom: 2 }}>Gastos</div>
+                <strong style={{ fontSize: 15, color: 'var(--bad)', whiteSpace: 'nowrap' }}>
+                  −{money(histOutTotal)}
+                </strong>
               </div>
-              <div className="metric-box" style={{ background: 'var(--field)', border: 0 }}>
-                <small>Neto</small>
-                <strong style={{ color: histInTotal - histOutTotal < 0 ? 'var(--bad)' : 'var(--ink)' }}>
+              <div style={{ paddingLeft: 8, borderLeft: '1px solid var(--line)' }}>
+                <div style={{ fontSize: 11, color: 'var(--mut)', marginBottom: 2 }}>Neto</div>
+                <strong
+                  style={{
+                    fontSize: 15,
+                    color: histInTotal - histOutTotal < 0 ? 'var(--bad)' : 'var(--ink)',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
                   {money(histInTotal - histOutTotal)}
                 </strong>
               </div>
