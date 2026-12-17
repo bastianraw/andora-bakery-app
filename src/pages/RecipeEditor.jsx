@@ -205,6 +205,7 @@ export default function RecipeEditor({
   // Guarda texto editable del precio por kg/L/un para evitar el bug del 0 pegado
   const [priceInputs, setPriceInputs] = useState({});
   const [ingOpen, setIngOpen] = useState(true);
+  const [catDropOpen, setCatDropOpen] = useState(false);
   const [empOpen, setEmpOpen] = useState(false);
   const [draggingLineIdx, setDraggingLineIdx] = useState(null);
   const [dragOverSecId, setDragOverSecId] = useState(null);
@@ -770,6 +771,16 @@ export default function RecipeEditor({
     );
 
   const qUnitInfo = UNIT_INFO[newItemForm.unit] || UNIT_INFO.un;
+  const allCats = [
+    ...new Set([
+      ...DEFAULT_CATS,
+      ...(state.recipes || []).map((r) => (r.cat || '').trim()).filter(Boolean),
+    ]),
+  ].sort((a, b) => a.localeCompare(b));
+  const catQuery = (draft.cat || '').trim().toLowerCase();
+  const filteredCats = catQuery
+    ? allCats.filter((cat) => cat.toLowerCase().includes(catQuery))
+    : allCats;
 
   return (
     <div>
@@ -856,20 +867,115 @@ export default function RecipeEditor({
         </div>
 
         <div className="grid-2">
-          <label className="field-label">
+          <div className="field-label" style={{ position: 'relative' }}>
             Categoría
-            <input
-              list="cat-suggestions"
-              value={draft.cat || ''}
-              onChange={(e) => setDraft({ ...draft, cat: e.target.value })}
-              placeholder="Postres"
-            />
-            <datalist id="cat-suggestions">
-              {DEFAULT_CATS.map((cat) => (
-                <option key={cat} value={cat} />
-              ))}
-            </datalist>
-          </label>
+            <div style={{ position: 'relative', marginTop: 3 }}>
+              <input
+                type="text"
+                value={draft.cat || ''}
+                onFocus={() => setCatDropOpen(true)}
+                onBlur={() => setTimeout(() => setCatDropOpen(false), 160)}
+                onChange={(e) => {
+                  setDraft({ ...draft, cat: e.target.value });
+                  setCatDropOpen(true);
+                }}
+                placeholder="Postres"
+                style={{ paddingRight: 30 }}
+                autoComplete="off"
+              />
+              {draft.cat ? (
+                <button
+                  type="button"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    setDraft({ ...draft, cat: '' });
+                    setCatDropOpen(true);
+                  }}
+                  style={{
+                    position: 'absolute',
+                    right: 6,
+                    top: '50%',
+                    transform: 'translateY(-50%)',
+                    border: 0,
+                    background: 'transparent',
+                    color: 'var(--mut)',
+                    display: 'grid',
+                    placeItems: 'center',
+                    cursor: 'pointer',
+                    padding: 3,
+                  }}
+                  aria-label="Limpiar categoría"
+                >
+                  <X size={14} />
+                </button>
+              ) : (
+                <ChevronDown
+                  size={15}
+                  style={{
+                    position: 'absolute',
+                    right: 9,
+                    top: '50%',
+                    transform: 'translateY(-50%)',
+                    color: 'var(--mut)',
+                    pointerEvents: 'none',
+                  }}
+                />
+              )}
+            </div>
+
+            {catDropOpen && (
+              <div
+                style={{
+                  position: 'absolute',
+                  left: 0,
+                  right: 0,
+                  top: 'calc(100% + 4px)',
+                  background: 'var(--card)',
+                  border: '1px solid var(--line)',
+                  borderRadius: 'var(--radius-md)',
+                  boxShadow: 'var(--shadow-float)',
+                  maxHeight: 190,
+                  overflowY: 'auto',
+                  zIndex: 30,
+                }}
+              >
+                {filteredCats.length === 0 ? (
+                  <div style={{ padding: '9px 11px', fontSize: 12.5, color: 'var(--mut)' }}>
+                    Nueva categoría: <strong>{draft.cat}</strong>
+                  </div>
+                ) : (
+                  filteredCats.map((cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        setDraft({ ...draft, cat });
+                        setCatDropOpen(false);
+                      }}
+                      style={{
+                        width: '100%',
+                        textAlign: 'left',
+                        padding: '9px 11px',
+                        border: 0,
+                        borderBottom: '1px solid var(--line)',
+                        background:
+                          (draft.cat || '').trim().toLowerCase() === cat.toLowerCase()
+                            ? 'var(--field)'
+                            : 'transparent',
+                        color: 'var(--ink)',
+                        font: 'inherit',
+                        fontSize: 13.5,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {cat}
+                    </button>
+                  ))
+                )}
+              </div>
+            )}
+          </div>
           <label className="field-label">
             Tiempo
             <input
