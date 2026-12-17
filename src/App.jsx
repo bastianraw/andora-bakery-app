@@ -37,6 +37,7 @@ import Expenses from './pages/Expenses';
 import Orders from './pages/Orders';
 import Customers from './pages/Customers';
 import Accounts from './pages/Accounts';
+import FinanceHub from './pages/FinanceHub';
 import Losses from './pages/Losses';
 import Settings from './pages/Settings';
 import { formatDateShort, initials, stockStatus, today } from './lib/helpers';
@@ -523,52 +524,19 @@ function AppContent() {
         </>
       )}
 
-      {/* FINANZAS (Ventas y operaciones) */}
+      {/* FINANZAS UNIFICADAS (Resumen | Movimientos | Clientes) */}
       {tab === 'fin' && !sub && (
-        <div>
-          <h1 className="page-title editorial">Finanzas</h1>
-          <p className="page-sub">Ventas, gastos, cuentas y clientes del día a día.</p>
-
-          <div className="list-card">
-            <button className="set-row" onClick={() => openSub('sales')}>
-              <span className="set-ico green"><Receipt size={18} /></span>
-              <div className="set-body">
-                <div className="set-title">Ventas</div>
-                <div className="set-sub">Ingresos con Yape, Plin, depósito o efectivo</div>
-              </div>
-              <ChevronRight size={17} color="var(--mut)" />
-            </button>
-
-            <button className="set-row" onClick={() => openSub('exp')}>
-              <span className="set-ico red"><Wallet size={18} /></span>
-              <div className="set-body">
-                <div className="set-title">Gastos</div>
-                <div className="set-sub">Fijos, variables y control de caja chica</div>
-              </div>
-              <ChevronRight size={17} color="var(--mut)" />
-            </button>
-
-            <button className="set-row" onClick={() => openSub('accounts')}>
-              <span className="set-ico"><Landmark size={18} /></span>
-              <div className="set-body">
-                <div className="set-title">Cuentas y saldos</div>
-                <div className="set-sub">Yape, Plin, efectivo, depósito y transferencias</div>
-              </div>
-              <ChevronRight size={17} color="var(--mut)" />
-            </button>
-
-            <button className="set-row" onClick={() => openSub('customers')}>
-              <span className="set-ico lime"><Users size={18} /></span>
-              <div className="set-body">
-                <div className="set-title">Clientes y deudores</div>
-                <div className="set-sub">
-                  {(state.customers || []).filter((c) => c.frequent).length} frecuente(s) · historial de compras y pagos
-                </div>
-              </div>
-              <ChevronRight size={17} color="var(--mut)" />
-            </button>
-          </div>
-        </div>
+        <FinanceHub
+          initialSection="summary"
+          onOpenNewSale={() => {
+            openSub('sales');
+            setOpenSaleNow(true);
+          }}
+          onOpenNewExpense={() => {
+            openSub('exp');
+            setOpenExpNow(true);
+          }}
+        />
       )}
 
       {tab === 'fin' && sub === 'sales' && (
