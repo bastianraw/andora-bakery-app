@@ -6,8 +6,6 @@ import {
   Boxes,
   ShoppingCart,
   PackagePlus,
-  Receipt,
-  Wallet,
   ShoppingBag,
   Trash2,
   ChevronLeft,
@@ -16,8 +14,6 @@ import {
   AlertTriangle,
   Sparkles,
   User,
-  Users,
-  Landmark,
   ChefHat,
   CakeSlice,
 } from 'lucide-react';
@@ -32,12 +28,10 @@ import Inventory from './pages/Inventory';
 import Produced from './pages/Produced';
 import BulkPurchase from './pages/BulkPurchase';
 import ShoppingList from './pages/ShoppingList';
-import Sales from './pages/Sales';
-import Expenses from './pages/Expenses';
 import Orders from './pages/Orders';
-import Customers from './pages/Customers';
-import Accounts from './pages/Accounts';
 import FinanceHub from './pages/FinanceHub';
+import NewSaleModal from './components/NewSaleModal';
+import NewExpenseModal from './components/NewExpenseModal';
 import Losses from './pages/Losses';
 import Settings from './pages/Settings';
 import { formatDateShort, initials, stockStatus, today } from './lib/helpers';
@@ -62,6 +56,8 @@ function AppContent() {
   const [openSaleNow, setOpenSaleNow] = useState(false);
   const [openExpNow, setOpenExpNow] = useState(false);
   const [openOrderNow, setOpenOrderNow] = useState(false);
+  const [finSection, setFinSection] = useState('summary');
+  const [finMonth, setFinMonth] = useState('');
   const isPoppingHistory = useRef(false);
 
   const pushNavHistory = (nextTab, nextSub) => {
@@ -109,12 +105,19 @@ function AppContent() {
 
   const navigate = (nextTab, nextSub = null, recipeId = null) => {
     let resolvedTab = nextTab;
+    let resolvedSub = nextSub;
     if (resolvedTab === 'ops') {
       resolvedTab = STOCK_SUBS.has(nextSub) ? 'stock' : 'fin';
     }
-    pushNavHistory(resolvedTab, nextSub);
+    if (resolvedTab === 'fin') {
+      if (nextSub === 'customers') setFinSection('customers');
+      else if (nextSub === 'sales' || nextSub === 'exp' || nextSub === 'movements') setFinSection('movements');
+      else setFinSection('summary');
+      resolvedSub = null;
+    }
+    pushNavHistory(resolvedTab, resolvedSub);
     setTab(resolvedTab);
-    setSub(nextSub);
+    setSub(resolvedSub);
     setTargetRecipeId(recipeId);
     window.scrollTo(0, 0);
   };
@@ -148,10 +151,8 @@ function AppContent() {
       navigate('kitchen', 'orders');
       setOpenOrderNow(true);
     } else if (action === 'sale') {
-      navigate('fin', 'sales');
       setOpenSaleNow(true);
     } else if (action === 'expense') {
-      navigate('fin', 'exp');
       setOpenExpNow(true);
     } else if (action === 'bulk') {
       navigate('stock', 'bulk');
@@ -525,44 +526,37 @@ function AppContent() {
       )}
 
       {/* FINANZAS UNIFICADAS (Resumen | Movimientos | Clientes) */}
-      {tab === 'fin' && !sub && (
+      {tab === 'fin' && (
         <FinanceHub
-          initialSection="summary"
-          onOpenNewSale={() => {
-            openSub('sales');
-            setOpenSaleNow(true);
-          }}
-          onOpenNewExpense={() => {
-            openSub('exp');
-            setOpenExpNow(true);
-          }}
+          initialSection={finSection}
+          initialMonth={finMonth}
+          onOpenNewSale={() => setOpenSaleNow(true)}
+          onOpenNewExpense={() => setOpenExpNow(true)}
         />
-      )}
-
-      {tab === 'fin' && sub === 'sales' && (
-        <>
-          <BackToHub label="Finanzas" />
-          <Sales autoOpen={openSaleNow} onAutoOpened={() => setOpenSaleNow(false)} />
-        </>
-      )}
-
-      {tab === 'fin' && sub === 'exp' && (
-        <>
-          <BackToHub label="Finanzas" />
-          <Expenses autoOpen={openExpNow} onAutoOpened={() => setOpenExpNow(false)} />
-        </>
-      )}
-
-      {tab === 'fin' && sub === 'accounts' && (
-        <Accounts onBackToHub={() => navigate(tab, null)} />
-      )}
-
-      {tab === 'fin' && sub === 'customers' && (
-        <Customers onBackToHub={() => navigate(tab, null)} />
       )}
 
       {/* AJUSTES (accesible desde el avatar superior derecho) */}
       {tab === 'settings' && <Settings />}
+
+      <NewSaleModal
+        open={openSaleNow}
+        onClose={() => setOpenSaleNow(false)}
+        onSaved={(dateVal) => {
+          if (dateVal) setFinMonth(dateVal.slice(0, 7));
+          setFinSection('movements');
+          navigate('fin', 'movements');
+        }}
+      />
+
+      <NewExpenseModal
+        open={openExpNow}
+        onClose={() => setOpenExpNow(false)}
+        onSaved={(dateVal) => {
+          if (dateVal) setFinMonth(dateVal.slice(0, 7));
+          setFinSection('movements');
+          navigate('fin', 'movements');
+        }}
+      />
 
       <BottomNav tab={tab} setTab={handleTabChange} onQuickAction={handleQuickAction} />
     </div>
