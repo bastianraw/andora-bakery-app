@@ -574,30 +574,47 @@ export default function RecipeEditor({
   const usedEmpIds = new Set((draft.empLines || []).map((l) => l.i));
   const usedSliceIds = new Set((draft.sliceEmpLines || []).map((l) => l.i));
 
-  // Sub-recetas disponibles (evitando auto-referencia y ciclos directos)
-  const availSubRecipes = (state.recipes || [])
-    .filter((r) => {
-      if (r.id === draft.id) return false;
-      const token = toSubRecipeId(r.id);
-      if (usedIngIds.has(token)) return false;
-      // Evitar ciclo si esa receta ya usa esta receta
-      if ((r.lines || []).some((l) => l.i === toSubRecipeId(draft.id))) return false;
-      return true;
-    })
-    .sort((a, b) => a.name.localeCompare(b.name))
-    .map((r) => ({
-      id: toSubRecipeId(r.id),
-      name: `✦ Sub-receta: ${r.name}`,
-      unit: r.mode === 'mold' ? 'molde' : 'un',
-      isSub: true,
-    }));
+  // Obtiene ingredientes y sub-recetas disponibles para una sección específica
+  // (permite repetir el mismo ingrediente en secciones distintas, ej. Azúcar en Base y en Toppings)
+  const getAvailIngs = (secId = null) => {
+    const firstSecId = sections[0]?.id;
+    const blockedIds = secId
+      ? new Set(
+          (draft.lines || [])
+            .filter((l) => {
+              const assigned =
+                l.sec && sections.some((s) => s.id === l.sec) ? l.sec : firstSecId;
+              return assigned === secId;
+            })
+            .map((l) => l.i)
+        )
+      : usedIngIds;
 
-  const availIngs = [
-    ...availSubRecipes,
-    ...state.ings
-      .filter((i) => i.kind !== 'pack' && !usedIngIds.has(i.id))
-      .sort((a, b) => a.name.localeCompare(b.name)),
-  ];
+    const subList = (state.recipes || [])
+      .filter((r) => {
+        if (r.id === draft.id) return false;
+        const token = toSubRecipeId(r.id);
+        if (blockedIds.has(token)) return false;
+        if ((r.lines || []).some((l) => l.i === toSubRecipeId(draft.id))) return false;
+        return true;
+      })
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map((r) => ({
+        id: toSubRecipeId(r.id),
+        name: `✦ Sub-receta: ${r.name}`,
+        unit: r.mode === 'mold' ? 'molde' : 'un',
+        isSub: true,
+      }));
+
+    return [
+      ...subList,
+      ...state.ings
+        .filter((i) => i.kind !== 'pack' && !blockedIds.has(i.id))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    ];
+  };
+
+  const availIngs = getAvailIngs(null);
   const availPacks = state.ings
     .filter((i) => i.kind === 'pack' && !usedEmpIds.has(i.id))
     .sort((a, b) => a.name.localeCompare(b.name));
@@ -1270,7 +1287,7 @@ export default function RecipeEditor({
                       )}
 
                       <SearchableItemPicker
-                        items={availIngs}
+                        items={getAvailIngs(sec.id)}
                         placeholder={`+ Agregar a ${sec.name || 'esta sección'}...`}
                         createLabel="✦ Crear ingrediente nuevo..."
                         onSelect={(id) => handleSelectItem('lines', id, 'ing', sec.id)}

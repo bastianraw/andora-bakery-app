@@ -43,14 +43,16 @@ const getPhoneActions = (rawContact) => {
   };
 };
 
-export default function Customers({ onBackToHub }) {
+const DISCOUNT_PRESETS = [0, 5, 10, 15, 20];
+
+export default function Customers({ onBackToHub, initialFilter = 'all' }) {
   const { state, updateState, showToast } = useApp();
   const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState('all'); // all | freq | debt
+  const [filter, setFilter] = useState(initialFilter || 'all'); // all | freq | debt
   const [activeKey, setActiveKey] = useState(null); // customer id or "name:<norm>"
 
   const [editModal, setEditModal] = useState(null); // null | 'new' | customerObj
-  const [form, setForm] = useState({ name: '', phone: '', frequent: true, notes: '' });
+  const [form, setForm] = useState({ name: '', phone: '', frequent: true, discount: '', notes: '' });
   const [confirmDeleteCust, setConfirmDeleteCust] = useState(null);
 
   // Modal de abono para pedidos o ventas por cobrar
@@ -77,6 +79,7 @@ export default function Customers({ onBackToHub }) {
       name: c.name,
       phone: c.phone || '',
       frequent: !!c.frequent,
+      discount: Math.min(100, Math.max(0, +c.discount || 0)),
       notes: c.notes || '',
       orders: [],
       sales: [],
@@ -100,6 +103,7 @@ export default function Customers({ onBackToHub }) {
           name: rawName || 'Cliente',
           phone: phone || '',
           frequent: false,
+          discount: 0,
           notes: '',
           orders: [],
           sales: [],
@@ -201,12 +205,12 @@ export default function Customers({ onBackToHub }) {
     .sort((a, b) => b.debt - a.debt || (b.frequent ? 1 : 0) - (a.frequent ? 1 : 0) || a.name.localeCompare(b.name));
 
   const openNewCustomer = () => {
-    setForm({ name: '', phone: '', frequent: true, notes: '' });
+    setForm({ name: '', phone: '', frequent: true, discount: '', notes: '' });
     setEditModal('new');
   };
 
   const openEditCustomer = (c) => {
-    setForm({ name: c.name, phone: c.phone || '', frequent: !!c.frequent, notes: c.notes || '' });
+    setForm({ name: c.name, phone: c.phone || '', frequent: !!c.frequent, discount: c.discount > 0 ? String(c.discount) : '', notes: c.notes || '' });
     setEditModal(c);
   };
 
@@ -215,13 +219,17 @@ export default function Customers({ onBackToHub }) {
     const name = form.name.trim();
     if (!name) return showToast('Escribe el nombre del cliente');
 
+    const discountVal = Math.min(100, Math.max(0, +form.discount || 0));
+    const isFrequent = !!form.frequent || discountVal > 0;
+
     if (editModal === 'new' || !editModal.id) {
       const newId = 'c' + uid();
       const created = {
         id: newId,
         name,
         phone: form.phone.trim(),
-        frequent: !!form.frequent,
+        frequent: isFrequent,
+        discount: discountVal,
         notes: form.notes.trim(),
         ts: Date.now(),
       };
@@ -244,7 +252,7 @@ export default function Customers({ onBackToHub }) {
         ...prev,
         customers: (prev.customers || []).map((c) =>
           c.id === editModal.id
-            ? { ...c, name, phone: form.phone.trim(), frequent: !!form.frequent, notes: form.notes.trim() }
+            ? { ...c, name, phone: form.phone.trim(), frequent: isFrequent, discount: discountVal, notes: form.notes.trim() }
             : c
         ),
         orders: (prev.orders || []).map((o) =>
@@ -453,6 +461,9 @@ export default function Customers({ onBackToHub }) {
                 </span>
               )}
               <span>{activeCustomer.totalOps} compra(s)</span>
+              {activeCustomer.discount > 0 && (
+                <span className="tag lime">Descuento −{activeCustomer.discount}%</span>
+              )}
             </div>
           </div>
         </div>
@@ -738,6 +749,47 @@ export default function Customers({ onBackToHub }) {
                   />
                   <span>Cliente frecuente</span>
                 </label>
+                <div style={{ background: 'var(--field)', borderRadius: 12, padding: 10, marginBottom: 10 }}>
+                  <div style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink)', marginBottom: 6 }}>
+                    Descuento frecuente (%) — aplica automático en Ventas y Pedidos
+                  </div>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, marginBottom: 7 }}>
+                    {DISCOUNT_PRESETS.map((pct) => (
+                      <button
+                        key={pct}
+                        type="button"
+                        className={`chip ${(+form.discount || 0) === pct ? 'on' : ''}`}
+                        style={{ padding: '4px 9px', fontSize: 11.5 }}
+                        onClick={() =>
+                          setForm({
+                            ...form,
+                            discount: pct === 0 ? '' : String(pct),
+                            frequent: pct > 0 ? true : form.frequent,
+                          })
+                        }
+                      >
+                        {pct === 0 ? 'Sin desc.' : `${pct}%`}
+                      </button>
+                    ))}
+                  </div>
+                  <input
+                    type="number"
+                    step="any"
+                    min="0"
+                    max="100"
+                    placeholder="Ej. 20"
+                    value={form.discount}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      setForm({
+                        ...form,
+                        discount: v,
+                        frequent: (+v || 0) > 0 ? true : form.frequent,
+                      });
+                    }}
+                    style={{ background: 'var(--card)' }}
+                  />
+                </div>
                 <label className="field-label">
                   Notas / preferencias (opcional)
                   <textarea rows={2} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder="Ej. Prefiere sin nueces..." />
@@ -830,6 +882,7 @@ export default function Customers({ onBackToHub }) {
                 <div className="row-title" style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
                   <span>{c.name}</span>
                   {c.frequent && <Star size={12} fill="var(--ink)" color="var(--ink)" />}
+                  {c.discount > 0 && <span className="tag lime">−{c.discount}%</span>}
                 </div>
                 <div className="row-sub">
                   {c.totalOps} {c.totalOps === 1 ? 'compra' : 'compras'} · Comprado: {money(c.totalBought)}
@@ -877,6 +930,47 @@ export default function Customers({ onBackToHub }) {
                 />
                 <span>Cliente frecuente</span>
               </label>
+                <div style={{ background: 'var(--field)', borderRadius: 12, padding: 10, marginBottom: 10 }}>
+                  <div style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink)', marginBottom: 6 }}>
+                    Descuento frecuente (%) — aplica automático en Ventas y Pedidos
+                  </div>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, marginBottom: 7 }}>
+                    {DISCOUNT_PRESETS.map((pct) => (
+                      <button
+                        key={pct}
+                        type="button"
+                        className={`chip ${(+form.discount || 0) === pct ? 'on' : ''}`}
+                        style={{ padding: '4px 9px', fontSize: 11.5 }}
+                        onClick={() =>
+                          setForm({
+                            ...form,
+                            discount: pct === 0 ? '' : String(pct),
+                            frequent: pct > 0 ? true : form.frequent,
+                          })
+                        }
+                      >
+                        {pct === 0 ? 'Sin desc.' : `${pct}%`}
+                      </button>
+                    ))}
+                  </div>
+                  <input
+                    type="number"
+                    step="any"
+                    min="0"
+                    max="100"
+                    placeholder="Ej. 20"
+                    value={form.discount}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      setForm({
+                        ...form,
+                        discount: v,
+                        frequent: (+v || 0) > 0 ? true : form.frequent,
+                      });
+                    }}
+                    style={{ background: 'var(--card)' }}
+                  />
+                </div>
               <label className="field-label">
                 Notas / preferencias (opcional)
                 <textarea rows={2} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder="Ej. Prefiere entregas por la tarde" />

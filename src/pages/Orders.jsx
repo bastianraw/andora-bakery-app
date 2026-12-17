@@ -14,6 +14,7 @@ import {
   ChefHat,
   Package,
   AlertTriangle,
+  MessageCircle,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import {
@@ -38,6 +39,44 @@ const ADVANCE_PCTS = [30, 50, 100];
 
 const normName = (s) => (s || '').trim().toLowerCase();
 
+const buildOrderWhatsAppHref = (order, customers = [], bizName = 'Andora Bakery') => {
+  if (!order) return '#';
+  const paid = getOrderPaid(order);
+  const total = +order.total || 0;
+  const rem = Math.max(0, +(total - paid).toFixed(2));
+
+  const lines = [
+    `Hola ${order.cust || 'cliente'} 👋, te compartimos el resumen de tu pedido en *${bizName}*:`,
+    '',
+    `• Pedido: ${order.desc || 'Pedido'}`,
+  ];
+  if (order.flavor) lines.push(`• Sabor: ${order.flavor}`);
+  if (order.filling) lines.push(`• Relleno: ${order.filling}`);
+  if (order.due) lines.push(`• Fecha de entrega: ${formatDateShort(order.due)}`);
+  if (order.discountPct > 0) lines.push(`• Descuento frecuente aplicado: ${order.discountPct}%`);
+  lines.push(`• Total: ${money(total)}`);
+  if (paid > 0) lines.push(`• Pagado / Adelanto: ${money(paid)}`);
+  if (rem > 0.01) lines.push(`• Saldo pendiente: ${money(rem)}`);
+  else if (total > 0) lines.push('• Estado de pago: Pagado completo ✅');
+  if (order.notes) lines.push(`• Detalles: ${order.notes}`);
+  lines.push('', '¡Gracias por tu preferencia! 🧁');
+
+  const text = encodeURIComponent(lines.join('\n'));
+
+  const linkedCust = order.customerId
+    ? customers.find((c) => c.id === order.customerId)
+    : customers.find((c) => normName(c.name) === normName(order.cust));
+  const rawContact = String(order.phone || linkedCust?.phone || '').trim();
+  if (rawContact && !rawContact.startsWith('@')) {
+    const digits = rawContact.replace(/\D/g, '');
+    if (digits.length >= 7) {
+      const waNumber = digits.length === 9 && digits.startsWith('9') ? `51${digits}` : digits;
+      return `https://wa.me/${waNumber}?text=${text}`;
+    }
+  }
+  return `https://wa.me/?text=${text}`;
+};
+
 export default function Orders({ autoOpen, onAutoOpened, onOpenCustomers, onGoProduce }) {
   const { state, updateState, showToast } = useApp();
   const [filter, setFilter] = useState('active'); // active | pend | listo | ent
@@ -60,6 +99,7 @@ export default function Orders({ autoOpen, onAutoOpened, onOpenCustomers, onGoPr
     cust: '',
     phone: '',
     saveFrequent: false,
+    applyDiscount: true,
     desc: '',
     flavor: '',
     filling: '',
@@ -122,11 +162,12 @@ export default function Orders({ autoOpen, onAutoOpened, onOpenCustomers, onGoPr
       cust: order.cust || '',
       phone: order.phone || '',
       saveFrequent: !!custObj?.frequent,
+      applyDiscount: order.discountPct > 0,
       desc: order.desc || '',
       flavor: order.flavor || '',
       filling: order.filling || '',
       notes: order.notes || '',
-      total: order.total ? String(order.total) : '',
+      total: order.subtotal ? String(order.subtotal) : order.total ? String(order.total) : '',
       advance: '',
       payMethod: 'Yape',
       payRef: '',
@@ -143,7 +184,7 @@ export default function Orders({ autoOpen, onAutoOpened, onOpenCustomers, onGoPr
       return;
     }
     const qtyNum = Math.max(0.1, +nextQtyStr || 1);
-    const c = calcRecipe(rec, state.ings);
+    const c = calcRecipe(rec, state.ings, {}, state.recipes);
     const unitLabel = rec.mode === 'mold' ? 'molde(s)' : 'un.';
     const suggestedDesc = `${qtyNum} ${unitLabel} de ${rec.name}`;
     const suggestedTotal = c.priceUnit > 0 ? String(+(c.priceUnit * qtyNum).toFixed(2)) : '';
@@ -199,8 +240,23 @@ export default function Orders({ autoOpen, onAutoOpened, onOpenCustomers, onGoPr
     }));
   };
 
+  const matchedOrderCust = form.customerId
+    ? savedCustomers.find((c) => c.id === form.customerId)
+    : form.cust.trim()
+    ? savedCustomers.find((c) => normName(c.name) === normName(form.cust))
+    : null;
+  const orderCustDiscountPct = Math.min(100, Math.max(0, +matchedOrderCust?.discount || 0));
+  const activeOrderDiscountPct =
+    orderCustDiscountPct > 0 && form.applyDiscount ? orderCustDiscountPct : 0;
+  const rawOrderTotal = Math.max(0, +form.total || 0);
+  const orderDiscountAmount =
+    activeOrderDiscountPct > 0
+      ? +(rawOrderTotal * (activeOrderDiscountPct / 100)).toFixed(2)
+      : 0;
+  const effectiveOrderTotal = Math.max(0, +(rawOrderTotal - orderDiscountAmount).toFixed(2));
+
   const applyAdvancePct = (pct) => {
-    const t = Math.max(0, +form.total || 0);
+    const t = effectiveOrderTotal;
     if (!(t > 0)) return showToast('Primero escribe el total del pedido');
     setForm((prev) => ({ ...prev, advance: String(+((t * pct) / 100).toFixed(2)) }));
   };
@@ -233,7 +289,7 @@ export default function Orders({ autoOpen, onAutoOpened, onOpenCustomers, onGoPr
 
     const custName = form.cust.trim() || 'Cliente';
     const custPhone = form.phone.trim();
-    const total = Math.max(0, +form.total || 0);
+    const total = effectiveOrderTotal;
     const nowTs = Date.now();
     const todayStr = today();
     const unitLabel = selectedRec?.mode === 'mold' ? 'molde(s)' : 'un.';
@@ -312,6 +368,9 @@ export default function Orders({ autoOpen, onAutoOpened, onOpenCustomers, onGoPr
                 filling: form.filling.trim(),
                 notes: form.notes.trim(),
                 total,
+                subtotal: activeOrderDiscountPct > 0 ? +rawOrderTotal.toFixed(2) : null,
+                discountPct: activeOrderDiscountPct,
+                discountAmount: orderDiscountAmount,
                 due: form.due || '',
                 st: form.st,
                 sourceMode: form.sourceMode,
@@ -378,6 +437,7 @@ export default function Orders({ autoOpen, onAutoOpened, onOpenCustomers, onGoPr
       filling: form.filling.trim(),
       notes: form.notes.trim(),
       total,
+      ...(activeOrderDiscountPct > 0 ? { subtotal: +rawOrderTotal.toFixed(2), discountPct: activeOrderDiscountPct, discountAmount: orderDiscountAmount } : {}),
       due: form.due || '',
       st: isStockMode ? 'listo' : form.st,
       sourceMode: form.sourceMode,
@@ -861,6 +921,12 @@ export default function Orders({ autoOpen, onAutoOpened, onOpenCustomers, onGoPr
               </div>
             )}
 
+            {detailOrder.discountPct > 0 && (
+              <div className="sum-row">
+                <span style={{ color: 'var(--mut)' }}>Descuento frecuente ({detailOrder.discountPct}%)</span>
+                <strong style={{ color: 'var(--ok)' }}>−{money(detailOrder.discountAmount || 0)}</strong>
+              </div>
+            )}
             <div className="sum-row">
               <span style={{ color: 'var(--mut)' }}>Total del pedido</span>
               <strong>{money(detailOrder.total)}</strong>
@@ -891,8 +957,22 @@ export default function Orders({ autoOpen, onAutoOpened, onOpenCustomers, onGoPr
               </div>
             )}
 
-            {/* Acciones dentro del pop-up (Editar, Ir a producir, Abonar y Eliminar seguro) */}
+            {/* Acciones dentro del pop-up (WhatsApp, Editar, Ir a producir, Abonar y Eliminar seguro) */}
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 16 }}>
+              <a
+                href={buildOrderWhatsAppHref(detailOrder, state.customers || [], state.prefs?.bizName || 'Andora Bakery')}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn sm"
+                style={{
+                  flex: '1 1 100%',
+                  textDecoration: 'none',
+                  background: 'var(--ok)',
+                  color: '#FFFFFF',
+                }}
+              >
+                <MessageCircle size={15} /> Enviar resumen por WhatsApp
+              </a>
               <button
                 type="button"
                 className="btn ghost sm"
@@ -1065,7 +1145,7 @@ export default function Orders({ autoOpen, onAutoOpened, onOpenCustomers, onGoPr
                     <option value="">— Cliente nuevo —</option>
                     {savedCustomers.map((c) => (
                       <option key={c.id} value={c.id}>
-                        {c.name} {c.frequent ? '★' : ''}
+                        {c.name} {c.frequent ? '★' : ''}{(+c.discount || 0) > 0 ? ` (−${c.discount}%)` : ''}
                       </option>
                     ))}
                   </select>
@@ -1147,6 +1227,34 @@ export default function Orders({ autoOpen, onAutoOpened, onOpenCustomers, onGoPr
                   <input type="date" value={form.due} onChange={(e) => setForm({ ...form, due: e.target.value })} />
                 </label>
               </div>
+
+              {orderCustDiscountPct > 0 && (
+                <div
+                  style={{
+                    background: 'var(--accent-lime)',
+                    borderRadius: 12,
+                    padding: '9px 11px',
+                    marginBottom: 10,
+                  }}
+                >
+                  <label className="chk-row" style={{ margin: 0 }}>
+                    <input
+                      type="checkbox"
+                      checked={form.applyDiscount}
+                      onChange={(e) => setForm({ ...form, applyDiscount: e.target.checked })}
+                    />
+                    <span style={{ fontWeight: 500 }}>
+                      Aplicar descuento frecuente de {matchedOrderCust.name} (−{orderCustDiscountPct}%)
+                    </span>
+                  </label>
+                  {form.applyDiscount && rawOrderTotal > 0 && (
+                    <div style={{ fontSize: 12, color: 'var(--ink-soft)', marginTop: 5, paddingLeft: 29 }}>
+                      Subtotal {money(rawOrderTotal)} − {money(orderDiscountAmount)} ={' '}
+                      <strong style={{ color: 'var(--ink)' }}>Total final: {money(effectiveOrderTotal)}</strong>
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* Bloque de Adelanto solo al crear (al editar, los abonos se manejan con el botón Abonar) */}
               {!editingOrder && (

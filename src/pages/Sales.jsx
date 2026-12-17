@@ -27,6 +27,7 @@ export default function Sales({ autoOpen, onAutoOpened }) {
     amount: '', // Total de la venta
     paidNow: '', // Monto pagado ahora (vacío = pago completo 100%, '0' = Por cobrar)
     customerName: '',
+    applyDiscount: true,
     concept: '',
     payMethod: 'Yape',
     payRef: '',
@@ -87,20 +88,33 @@ export default function Sales({ autoOpen, onAutoOpened }) {
     }
   };
 
+  const matchedFormCust = form.customerName.trim()
+    ? (state.customers || []).find(
+        (c) => (c.name || '').trim().toLowerCase() === form.customerName.trim().toLowerCase()
+      )
+    : null;
+  const custDiscountPct = Math.min(100, Math.max(0, +matchedFormCust?.discount || 0));
+  const activeDiscountPct = custDiscountPct > 0 && form.applyDiscount ? custDiscountPct : 0;
+  const rawTotalNum = Math.max(0, +form.amount || 0);
+  const discountAmount =
+    activeDiscountPct > 0 ? +(rawTotalNum * (activeDiscountPct / 100)).toFixed(2) : 0;
+  const effectiveTotalNum = Math.max(0, +(rawTotalNum - discountAmount).toFixed(2));
+
   const applyPayPct = (pct) => {
     if (pct === 0) {
       setForm((prev) => ({ ...prev, paidNow: '0' }));
       return;
     }
-    const total = Math.max(0, +form.amount || 0);
+    const total = effectiveTotalNum;
     if (!(total > 0)) return showToast('Primero escribe el monto total de la venta');
     setForm((prev) => ({ ...prev, paidNow: String(+((total * pct) / 100).toFixed(2)) }));
   };
 
   const handleSave = (e) => {
     e.preventDefault();
-    const total = +form.amount;
-    if (!(total > 0)) return showToast('Escribe un monto total válido');
+    const rawTotal = +form.amount;
+    if (!(rawTotal > 0)) return showToast('Escribe un monto total válido');
+    const total = effectiveTotalNum;
 
     const rawPaid = String(form.paidNow).trim();
     const paidNow =
@@ -128,9 +142,11 @@ export default function Sales({ autoOpen, onAutoOpened }) {
       : null;
 
     const defaultDesc = recipe ? `Venta ${recipe.name} × ${qty}` : 'Venta';
-    const baseConcept =
+    const rawConcept =
       form.concept.trim() ||
       (custName ? `${custName} — ${defaultDesc}` : defaultDesc);
+    const baseConcept =
+      activeDiscountPct > 0 ? `${rawConcept} (Desc. ${activeDiscountPct}%)` : rawConcept;
 
     const concept = isUnpaid
       ? `${baseConcept} (Por cobrar)`
@@ -152,6 +168,7 @@ export default function Sales({ autoOpen, onAutoOpened }) {
       remaining,
       payMethod: isUnpaid ? '' : form.payMethod,
       payRef: isUnpaid ? '' : form.payRef.trim(),
+      ...(activeDiscountPct > 0 ? { discountPct: activeDiscountPct, discountAmount, subtotal: +rawTotal.toFixed(2) } : {}),
       ...(custName ? { customerName: custName } : {}),
       ...(matchedCust ? { customerId: matchedCust.id } : {}),
       ...(recipe ? { items: [{ rid: recipe.id, name: recipe.name, q: qty }] } : {}),
@@ -272,7 +289,7 @@ export default function Sales({ autoOpen, onAutoOpened }) {
   const monthTotal = monthSales.reduce((acc, s) => acc + (+s.amount || 0), 0);
   const monthPending = monthSales.reduce((acc, s) => acc + Math.max(0, +s.remaining || 0), 0);
 
-  const totalNum = Math.max(0, +form.amount || 0);
+  const totalNum = effectiveTotalNum;
   const rawPaidStr = String(form.paidNow).trim();
   const isFormCredit = rawPaidStr !== '' && (+rawPaidStr || 0) <= 0.001;
   const paidNum = rawPaidStr !== '' ? Math.min(totalNum, Math.max(0, +rawPaidStr || 0)) : totalNum;
@@ -403,6 +420,12 @@ export default function Sales({ autoOpen, onAutoOpened }) {
               </div>
             </div>
 
+            {detailSale.discountPct > 0 && (
+              <div className="sum-row">
+                <span style={{ color: 'var(--mut)' }}>Descuento aplicado ({detailSale.discountPct}%)</span>
+                <strong style={{ color: 'var(--ok)' }}>−{money(detailSale.discountAmount || 0)}</strong>
+              </div>
+            )}
             <div className="sum-row">
               <span style={{ color: 'var(--mut)' }}>Total de la venta</span>
               <strong>{money(detailSale.saleTotal || detailSale.amount)}</strong>
@@ -771,7 +794,9 @@ export default function Sales({ autoOpen, onAutoOpened }) {
                             {c.frequent && <Star size={12} fill="var(--ink)" color="var(--ink)" />}
                             <span>{c.name}</span>
                           </span>
-                          {c.frequent ? (
+                          {(+c.discount || 0) > 0 ? (
+                            <span className="tag lime" style={{ flex: 'none' }}>−{c.discount}%</span>
+                          ) : c.frequent ? (
                             <span className="tag lime" style={{ flex: 'none' }}>Frecuente</span>
                           ) : c.phone ? (
                             <span style={{ fontSize: 11.5, color: 'var(--mut)', flex: 'none' }}>{c.phone}</span>
@@ -782,6 +807,34 @@ export default function Sales({ autoOpen, onAutoOpened }) {
                   </div>
                 )}
               </div>
+
+              {custDiscountPct > 0 && (
+                <div
+                  style={{
+                    background: 'var(--accent-lime)',
+                    borderRadius: 12,
+                    padding: '9px 11px',
+                    marginBottom: 10,
+                  }}
+                >
+                  <label className="chk-row" style={{ margin: 0 }}>
+                    <input
+                      type="checkbox"
+                      checked={form.applyDiscount}
+                      onChange={(e) => setForm({ ...form, applyDiscount: e.target.checked })}
+                    />
+                    <span style={{ fontWeight: 500 }}>
+                      Aplicar descuento frecuente de {matchedFormCust.name} (−{custDiscountPct}%)
+                    </span>
+                  </label>
+                  {form.applyDiscount && rawTotalNum > 0 && (
+                    <div style={{ fontSize: 12, color: 'var(--ink-soft)', marginTop: 5, paddingLeft: 29 }}>
+                      Subtotal {money(rawTotalNum)} − {money(discountAmount)} ={' '}
+                      <strong style={{ color: 'var(--ink)' }}>Total final: {money(effectiveTotalNum)}</strong>
+                    </div>
+                  )}
+                </div>
+              )}
 
               <label className="field-label">
                 Detalle / concepto (opcional)
